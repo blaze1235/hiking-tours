@@ -4,7 +4,7 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from aiogram.types import Update
+from aiogram.types import BotCommand, Update
 from fastapi import APIRouter, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api import auth, broadcasts, clients, dashboard, links, tours
 from app.bot.bot import bot, dp, register_handlers
+from app.bot.i18n import COMMAND_MENU, DEFAULT
 from app.config import settings
 
 logging.basicConfig(level=logging.INFO)
@@ -20,12 +21,26 @@ log = logging.getLogger(__name__)
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 
+async def _publish_command_menu() -> None:
+    """Telegram picks the menu matching the user's app language, so /language is
+    discoverable before they have ever talked to the bot."""
+    for lang, entries in COMMAND_MENU.items():
+        commands = [BotCommand(command=name, description=label) for name, label in entries]
+        try:
+            if lang is DEFAULT:
+                await bot.set_my_commands(commands)  # fallback for every other locale
+            await bot.set_my_commands(commands, language_code=lang.value)
+        except Exception as exc:  # noqa: BLE001 - a cosmetic menu must not block boot
+            log.warning("Could not set the %s command menu: %s", lang.value, exc)
+
+
 async def _start_bot() -> asyncio.Task | None:
     if not settings.BOT_TOKEN:
         log.warning("BOT_TOKEN is not set — the bot is disabled.")
         return None
 
     register_handlers()
+    await _publish_command_menu()
     if settings.BOT_POLLING or not settings.PUBLIC_URL:
         await bot.delete_webhook(drop_pending_updates=True)
         log.info("Bot started in polling mode.")

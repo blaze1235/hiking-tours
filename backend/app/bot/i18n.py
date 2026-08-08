@@ -305,6 +305,29 @@ STRINGS: dict[str, dict[Language, str]] = {
 }
 
 
+# The command menu Telegram shows next to the input box, per language.
+COMMAND_MENU: dict[Language, list[tuple[str, str]]] = {
+    Language.en: [
+        ("tours", "Browse open treks"),
+        ("mytours", "Your registrations"),
+        ("language", "Change language"),
+        ("help", "How this bot works"),
+    ],
+    Language.ru: [
+        ("tours", "Открытые походы"),
+        ("mytours", "Ваши записи"),
+        ("language", "Сменить язык"),
+        ("help", "Как работает бот"),
+    ],
+    Language.uz: [
+        ("tours", "Ochiq yurishlar"),
+        ("mytours", "Sizning yozuvlaringiz"),
+        ("language", "Tilni o‘zgartirish"),
+        ("help", "Bot qanday ishlaydi"),
+    ],
+}
+
+
 def t(key: str, lang: Language, **kwargs) -> str:
     entry = STRINGS.get(key, {})
     text = entry.get(lang) or entry.get(DEFAULT) or key
