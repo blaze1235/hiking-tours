@@ -9,6 +9,7 @@ from app.models import (
     ClientStatus,
     Difficulty,
     InteractionType,
+    Language,
     PaymentStatus,
     TourStatus,
 )
@@ -102,6 +103,7 @@ class ClientOut(ORM):
     username: str | None
     source: str | None
     status: ClientStatus
+    language: Language
     first_contact_at: datetime
     last_activity_at: datetime
     notes: str | None
@@ -110,6 +112,7 @@ class ClientOut(ORM):
 
 class ClientUpdate(BaseModel):
     status: ClientStatus | None = None
+    language: Language | None = None
     notes: str | None = None
     full_name: str | None = None
     phone: str | None = None
@@ -183,6 +186,9 @@ class BroadcastPreviewOut(BaseModel):
     segment: BroadcastSegment
     recipients: int
     message: str
+    # Per-language renderings, when the bot writes the copy itself. None means
+    # one text goes to every recipient as written.
+    variants: dict[str, str] | None = None
 
 
 class BroadcastResultOut(BaseModel):

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
-import { day, moment } from '../lib/format'
+import { LANGUAGE_LABEL, day, moment } from '../lib/format'
 import type { Client, ClientStatus } from '../lib/types'
 
 const STATUSES: (ClientStatus | 'all')[] = ['all', 'new', 'contacted', 'booked', 'repeat', 'lost']
@@ -111,6 +111,7 @@ export default function Clients() {
                   <th>Name</th>
                   <th>Phone</th>
                   <th>Source</th>
+                  <th>Lang</th>
                   <th>Status</th>
                   <th>Bookings</th>
                   <th>First contact</th>
@@ -130,6 +131,7 @@ export default function Clients() {
                     <td>
                       <code>{client.source ?? 'unknown'}</code>
                     </td>
+                    <td className="small">{LANGUAGE_LABEL[client.language] ?? client.language}</td>
                     <td>
                       <span className={`badge ${client.status}`}>{client.status}</span>
                     </td>

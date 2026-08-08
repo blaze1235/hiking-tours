@@ -26,3 +26,11 @@ export const SEGMENT_LABEL: Record<string, string> = {
   never_booked: 'Leads who never booked',
   tour_attendees: 'Attendees of a specific tour',
 }
+
+export const LANGUAGE_LABEL: Record<string, string> = {
+  en: '🇬🇧 English',
+  ru: '🇷🇺 Русский',
+  uz: '🇺🇿 O‘zbekcha',
+}
+
+export const LANGUAGES = ['en', 'ru', 'uz'] as const

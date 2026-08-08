@@ -3,6 +3,7 @@ export type Difficulty = 'easy' | 'moderate' | 'hard'
 export type TourStatus = 'draft' | 'open' | 'full' | 'completed' | 'cancelled'
 export type PaymentStatus = 'unpaid' | 'deposit' | 'paid'
 export type Segment = 'all' | 'past_clients' | 'never_booked' | 'tour_attendees'
+export type Language = 'en' | 'ru' | 'uz'
 
 export interface Tour {
   id: number
@@ -41,6 +42,7 @@ export interface Client {
   username: string | null
   source: string | null
   status: ClientStatus
+  language: Language
   first_contact_at: string
   last_activity_at: string
   notes: string | null
@@ -100,6 +102,8 @@ export interface BroadcastPreview {
   segment: Segment
   recipients: number
   message: string
+  /** Per-language renderings; null when one text goes to everyone. */
+  variants: Record<string, string> | null
 }
 
 export interface BroadcastResult {

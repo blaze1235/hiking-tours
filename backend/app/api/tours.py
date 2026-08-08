@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from app.bot import broadcast as broadcast_service
 from app.bot import texts
+from app.bot.i18n import DEFAULT, LANGS
 from app.deps import AdminDep, SessionDep
 from app.models import (
     Booking,
@@ -13,6 +14,7 @@ from app.models import (
     CampaignKit,
     Client,
     InteractionType,
+    Language,
     Tour,
     TourStatus,
 )
@@ -176,10 +178,11 @@ async def remove_from_roster(
 
 
 # --- announce --------------------------------------------------------------
-def _announcement_text(row: dict, override: str | None) -> str:
-    return override.strip() if override and override.strip() else texts.announcement(
-        row["tour"], int(row["spots_left"])
-    )
+def _localised(row: dict) -> dict[Language, str]:
+    """The announcement rendered once per language — each client gets their own."""
+    return {
+        lang: texts.announcement(row["tour"], int(row["spots_left"]), lang) for lang in LANGS
+    }
 
 
 @router.post("/{tour_id}/announce/preview", response_model=BroadcastPreviewOut)
@@ -188,10 +191,14 @@ async def announce_preview(
 ) -> BroadcastPreviewOut:
     row = await _load(session, tour_id)
     recipients = await broadcast_service.resolve_segment(session, payload.segment, tour_id)
+    override = payload.message.strip() if payload.message and payload.message.strip() else None
+    variants = _localised(row)
     return BroadcastPreviewOut(
         segment=payload.segment,
         recipients=len(recipients),
-        message=_announcement_text(row, payload.message),
+        message=override or variants[DEFAULT],
+        # None when the admin overrode the copy — one text goes to everyone then.
+        variants=None if override else {lang.value: text for lang, text in variants.items()},
     )
 
 
@@ -201,12 +208,15 @@ async def announce(
 ) -> BroadcastResultOut:
     """Only ever reached from an explicit admin confirm click in the dashboard."""
     row = await _load(session, tour_id)
+    override = payload.message.strip() if payload.message and payload.message.strip() else None
+    variants = _localised(row)
     record = await broadcast_service.send(
         session,
         payload.segment,
-        _announcement_text(row, payload.message),
+        override or variants[DEFAULT],
         tour_id=tour_id if payload.segment is BroadcastSegment.tour_attendees else None,
         register_button_tour_id=tour_id,
+        per_language=None if override else variants,
     )
     await session.commit()
     return BroadcastResultOut(

@@ -8,7 +8,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bot import keyboards as kb
 from app.bot.bot import bot
-from app.models import Booking, Broadcast, BroadcastSegment, Client, ClientStatus, InteractionType
+from app.models import (
+    Booking,
+    Broadcast,
+    BroadcastSegment,
+    Client,
+    ClientStatus,
+    InteractionType,
+    Language,
+)
 from app.services import clients as client_service
 
 log = logging.getLogger(__name__)
@@ -41,23 +49,39 @@ async def send(
     *,
     tour_id: int | None = None,
     register_button_tour_id: int | None = None,
+    per_language: dict[Language, str] | None = None,
 ) -> Broadcast:
-    """Fan out to a segment and record the result. Callers must have an admin's confirm."""
+    """Fan out to a segment and record the result. Callers must have an admin's confirm.
+
+    `per_language` carries a pre-rendered message for each language — used for
+    tour announcements, where the bot writes the copy and can localise it. A
+    free-text broadcast has no translation, so `message` goes out as written.
+    """
     recipients = await resolve_segment(session, segment, tour_id)
-    markup = kb.register_cta(register_button_tour_id) if register_button_tour_id else None
+
+    def body(client: Client) -> str:
+        if per_language:
+            return per_language.get(client.language) or message
+        return message
+
+    def markup_for(client: Client):
+        if register_button_tour_id is None:
+            return None
+        return kb.register_cta(register_button_tour_id, client.language)
 
     delivered = failed = 0
     for client in recipients:
+        text, markup = body(client), markup_for(client)
         try:
-            await bot.send_message(client.telegram_id, message, reply_markup=markup)
+            await bot.send_message(client.telegram_id, text, reply_markup=markup)
             delivered += 1
             await client_service.log(
-                session, client.id, InteractionType.message, f"[broadcast] {message[:500]}"
+                session, client.id, InteractionType.message, f"[broadcast] {text[:500]}"
             )
         except TelegramRetryAfter as exc:
             await asyncio.sleep(exc.retry_after)
             try:
-                await bot.send_message(client.telegram_id, message, reply_markup=markup)
+                await bot.send_message(client.telegram_id, text, reply_markup=markup)
                 delivered += 1
             except Exception:  # noqa: BLE001 - one bad chat must not stop the batch
                 failed += 1

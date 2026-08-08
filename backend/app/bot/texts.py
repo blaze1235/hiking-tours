@@ -1,136 +1,114 @@
-"""All user-facing bot copy in one place, so it can be reworded without touching logic."""
+"""Renders bot messages for a given language. Wording lives in i18n.py."""
+from datetime import date
 from html import escape
 
-from app.models import Booking, Tour
+from app.bot.i18n import MONTHS, MONTHS_SHORT, t
+from app.models import Booking, Language, Tour
 
-DIFFICULTY_LABEL = {
-    "easy": "🟢 Easy",
-    "moderate": "🟡 Moderate",
-    "hard": "🔴 Hard",
-}
+DIFFICULTY_EMOJI = {"easy": "🟢", "moderate": "🟡", "hard": "🔴"}
 
-PAYMENT_LABEL = {
-    "unpaid": "❌ Not paid yet",
-    "deposit": "🟡 Deposit received",
-    "paid": "✅ Paid",
-}
+PAYMENT_KEY = {"unpaid": "pay_unpaid", "deposit": "pay_deposit", "paid": "pay_paid"}
 
-WELCOME = (
-    "Salom! 👋 Welcome to our hiking club.\n\n"
-    "We run weekend treks across Uzbekistan — mountains, lakes, ridges and a lot of tea.\n\n"
-    "Let's get you signed up. What's your full name?"
-)
+CARD_NUMBER = "8600 1234 5678 9012"
 
-ASK_PHONE = (
-    "Thanks, {name}! 📱\n\n"
-    "Now share your phone number so we can reach you about the trek. "
-    "Tap the button below — it's one tap, no typing."
-)
 
-ASK_PHONE_AGAIN = "Please tap the “Share my phone number” button below 👇"
+def long_date(value: date, lang: Language) -> str:
+    month = MONTHS[lang][value.month - 1]
+    # Russian dates read "12 сентября 2026 г."; English wants the year bare.
+    suffix = " г." if lang is Language.ru else ""
+    return f"{value.day} {month} {value.year}{suffix}"
 
-REGISTERED = "You're all set, {name}! ✅\n\nHere's what's coming up:"
 
-HELP = (
-    "<b>What I can do</b>\n\n"
-    "/tours — browse open treks\n"
-    "/mytours — your registrations\n"
-    "/help — this message\n\n"
-    "Questions about a trek? Just message us here and we'll reply."
-)
+def short_date(value: date, lang: Language) -> str:
+    return f"{value.day} {MONTHS_SHORT[lang][value.month - 1]}"
 
-NO_TOURS = (
-    "No open treks right now. 🏔\n\n"
-    "New dates go up regularly — you'll get a message here as soon as the next one opens."
-)
 
-NO_BOOKINGS = "You haven't registered for a trek yet. Tap /tours to see what's open."
-
-TOUR_GONE = "Sorry — that trek is no longer available. Tap /tours to see what else is open."
-TOUR_FULL = "😔 That trek just filled up. Tap /tours — we may have another date that works."
-TOUR_CANCELLED = "That trek has been cancelled. Sorry about that! Tap /tours for other dates."
-ALREADY_REGISTERED = "You're already registered for this trek. ✅ See /mytours for the details."
+def date_range(tour: Tour, lang: Language, *, short: bool = False) -> str:
+    fmt = short_date if short else long_date
+    text = fmt(tour.start_date, lang)
+    if tour.end_date and tour.end_date != tour.start_date:
+        text += f" – {fmt(tour.end_date, lang)}"
+    return text
 
 
 def money(amount, currency: str) -> str:
     return f"{amount:,.0f} {currency}"
 
 
-def tour_button_label(tour: Tour, spots_left: int) -> str:
+def difficulty(tour: Tour, lang: Language) -> str:
+    emoji = DIFFICULTY_EMOJI.get(tour.difficulty.value, "")
+    return f"{emoji} {t(tour.difficulty.value, lang)}".strip()
+
+
+def tour_button_label(tour: Tour, spots_left: int, lang: Language) -> str:
     return (
-        f"{tour.name} · {tour.start_date.strftime('%d %b')} · "
-        f"{money(tour.price, tour.currency)} · {spots_left} left"
+        f"{tour.name} · {short_date(tour.start_date, lang)} · "
+        f"{money(tour.price, tour.currency)} · {t('spots_short', lang, left=spots_left)}"
     )
 
 
-def tour_card(tour: Tour, spots_left: int) -> str:
-    dates = tour.start_date.strftime("%d %B %Y")
-    if tour.end_date and tour.end_date != tour.start_date:
-        dates += f" – {tour.end_date.strftime('%d %B %Y')}"
-
+def tour_card(tour: Tour, spots_left: int, lang: Language) -> str:
     lines = [
         f"🏔 <b>{escape(tour.name)}</b>",
-        f"📅 {dates}",
-        f"⛰ Difficulty: {DIFFICULTY_LABEL.get(tour.difficulty.value, tour.difficulty.value)}",
-        f"💰 {money(tour.price, tour.currency)} per person",
-        f"👥 {spots_left} of {tour.capacity} spots left",
+        f"📅 {date_range(tour, lang)}",
+        f"⛰ {t('difficulty', lang)}: {difficulty(tour, lang)}",
+        f"💰 {money(tour.price, tour.currency)} {t('per_person', lang)}",
+        f"👥 {t('spots_of', lang, left=spots_left, capacity=tour.capacity)}",
     ]
     if tour.route_description:
-        lines += ["", f"<b>Route</b>\n{escape(tour.route_description)}"]
+        lines += ["", f"<b>{t('route', lang)}</b>\n{escape(tour.route_description)}"]
     if tour.meeting_point:
-        lines += ["", f"<b>Meeting point</b>\n{escape(tour.meeting_point)}"]
+        lines += ["", f"<b>{t('meeting_point', lang)}</b>\n{escape(tour.meeting_point)}"]
     if tour.what_to_bring:
-        lines += ["", f"<b>What to bring</b>\n{escape(tour.what_to_bring)}"]
+        lines += ["", f"<b>{t('what_to_bring', lang)}</b>\n{escape(tour.what_to_bring)}"]
     return "\n".join(lines)
 
 
-def booking_confirmation(tour: Tour) -> str:
+def booking_confirmation(tour: Tour, lang: Language) -> str:
+    amount = money(tour.price, tour.currency)
     lines = [
-        "🎉 <b>You're registered!</b>",
+        t("confirmed_title", lang),
         "",
         f"🏔 {escape(tour.name)}",
-        f"📅 {tour.start_date.strftime('%d %B %Y')}",
-        f"💰 {money(tour.price, tour.currency)}",
+        f"📅 {long_date(tour.start_date, lang)}",
+        f"💰 {amount}",
     ]
     if tour.meeting_point:
-        lines += ["", f"📍 <b>Meeting point</b>\n{escape(tour.meeting_point)}"]
+        lines += ["", f"📍 <b>{t('meeting_point', lang)}</b>\n{escape(tour.meeting_point)}"]
     if tour.what_to_bring:
-        lines += ["", f"🎒 <b>Bring</b>\n{escape(tour.what_to_bring)}"]
+        lines += ["", f"🎒 <b>{t('bring', lang)}</b>\n{escape(tour.what_to_bring)}"]
     lines += [
         "",
-        "💳 <b>Payment</b>",
-        f"Your spot is held as <b>unpaid</b>. Send {money(tour.price, tour.currency)} "
-        "to the card below and reply here with the receipt to confirm it:",
-        "<code>8600 1234 5678 9012</code> — Hiking Club",
+        f"💳 <b>{t('payment', lang)}</b>",
+        t("payment_instructions", lang, amount=amount),
+        f"<code>{CARD_NUMBER}</code> — {t('card_holder', lang)}",
         "",
-        "We'll message you a couple of days before with the final details. Ko'rishguncha! 👋",
+        t("see_you", lang),
     ]
     return "\n".join(lines)
 
 
-def my_booking_line(booking: Booking, tour: Tour) -> str:
+def my_booking_line(booking: Booking, tour: Tour, lang: Language) -> str:
+    payment = t(PAYMENT_KEY.get(booking.payment_status.value, "pay_unpaid"), lang)
     return (
         f"🏔 <b>{escape(tour.name)}</b>\n"
-        f"📅 {tour.start_date.strftime('%d %B %Y')}\n"
-        f"💳 {PAYMENT_LABEL.get(booking.payment_status.value, booking.payment_status.value)}\n"
+        f"📅 {long_date(tour.start_date, lang)}\n"
+        f"💳 {payment}\n"
         f"💰 {money(tour.price, tour.currency)}"
     )
 
 
-def announcement(tour: Tour, spots_left: int) -> str:
-    dates = tour.start_date.strftime("%d %B")
-    if tour.end_date and tour.end_date != tour.start_date:
-        dates += f"–{tour.end_date.strftime('%d %B')}"
+def announcement(tour: Tour, spots_left: int, lang: Language) -> str:
     lines = [
-        "📣 <b>New trek open for registration!</b>",
+        t("announce_title", lang),
         "",
         f"🏔 <b>{escape(tour.name)}</b>",
-        f"📅 {dates}",
-        f"⛰ {DIFFICULTY_LABEL.get(tour.difficulty.value, tour.difficulty.value)}",
-        f"💰 {money(tour.price, tour.currency)} per person",
-        f"👥 {spots_left} spots",
+        f"📅 {date_range(tour, lang, short=True)}",
+        f"⛰ {difficulty(tour, lang)}",
+        f"💰 {money(tour.price, tour.currency)} {t('per_person', lang)}",
+        f"👥 {t('spots_count', lang, left=spots_left)}",
     ]
     if tour.route_description:
         lines += ["", escape(tour.route_description)]
-    lines += ["", "Tap below to grab a spot 👇"]
+    lines += ["", t("announce_cta", lang)]
     return "\n".join(lines)

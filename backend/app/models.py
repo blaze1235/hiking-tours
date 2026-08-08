@@ -22,6 +22,12 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db import Base
 
 
+class Language(str, enum.Enum):
+    en = "en"
+    ru = "ru"
+    uz = "uz"
+
+
 class ClientStatus(str, enum.Enum):
     new = "new"
     contacted = "contacted"
@@ -80,6 +86,10 @@ class Client(Base):
     source: Mapped[str | None] = mapped_column(String(120), index=True)
     status: Mapped[ClientStatus] = mapped_column(
         _enum(ClientStatus, "client_status"), default=ClientStatus.new, index=True
+    )
+    # Chosen on first contact and changeable any time with /language.
+    language: Mapped[Language] = mapped_column(
+        _enum(Language, "language"), default=Language.en, server_default="en"
     )
     first_contact_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

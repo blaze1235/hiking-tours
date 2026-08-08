@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../lib/api'
-import { day, money, moment } from '../lib/format'
-import type { ClientDetail as Detail, ClientStatus } from '../lib/types'
+import { LANGUAGE_LABEL, LANGUAGES, day, money, moment } from '../lib/format'
+import type { ClientDetail as Detail, ClientStatus, Language } from '../lib/types'
 
 const STATUSES: ClientStatus[] = ['new', 'contacted', 'booked', 'repeat', 'lost']
 
@@ -47,6 +47,11 @@ export default function ClientDetail() {
     await load()
   }
 
+  async function changeLanguage(language: Language) {
+    await api.patch(`/api/clients/${id}`, { language })
+    await load()
+  }
+
   async function addNote() {
     if (!note.trim()) return
     await api.post(`/api/clients/${id}/notes`, { content: note.trim() })
@@ -74,6 +79,21 @@ export default function ClientDetail() {
           </p>
         </div>
         <div className="row">
+          <label htmlFor="client-lang" style={{ margin: 0 }}>
+            Language
+          </label>
+          <select
+            id="client-lang"
+            style={{ width: 150 }}
+            value={client.language}
+            onChange={(e) => changeLanguage(e.target.value as Language)}
+          >
+            {LANGUAGES.map((value) => (
+              <option key={value} value={value}>
+                {LANGUAGE_LABEL[value]}
+              </option>
+            ))}
+          </select>
           <label htmlFor="client-status" style={{ margin: 0 }}>
             Status
           </label>

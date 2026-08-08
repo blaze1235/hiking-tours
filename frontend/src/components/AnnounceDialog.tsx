@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../lib/api'
-import { SEGMENT_LABEL } from '../lib/format'
+import { LANGUAGE_LABEL, LANGUAGES, SEGMENT_LABEL } from '../lib/format'
 import type { BroadcastPreview, BroadcastResult, Segment } from '../lib/types'
 import Modal from './Modal'
 
@@ -18,6 +18,7 @@ interface Props {
  */
 export default function AnnounceDialog({ tourId, tourName, onClose }: Props) {
   const [segment, setSegment] = useState<Segment>('all')
+  const [previewLang, setPreviewLang] = useState<string>('en')
   const [preview, setPreview] = useState<BroadcastPreview | null>(null)
   const [result, setResult] = useState<BroadcastResult | null>(null)
   const [error, setError] = useState('')
@@ -83,9 +84,28 @@ export default function AnnounceDialog({ tourId, tourName, onClose }: Props) {
           </div>
 
           <div className="field">
-            <label>Preview</label>
+            <label htmlFor="preview-lang">
+              Preview
+              {preview?.variants && ' — each client gets this in their own language'}
+            </label>
+            {preview?.variants && (
+              <select
+                id="preview-lang"
+                style={{ width: 180, marginBottom: 8 }}
+                value={previewLang}
+                onChange={(e) => setPreviewLang(e.target.value)}
+              >
+                {LANGUAGES.map((value) => (
+                  <option key={value} value={value}>
+                    {LANGUAGE_LABEL[value]}
+                  </option>
+                ))}
+              </select>
+            )}
             <div className="preview">
-              {preview ? preview.message.replace(/<[^>]+>/g, '') : 'Loading preview…'}
+              {preview
+                ? ((preview.variants?.[previewLang] ?? preview.message).replace(/<[^>]+>/g, ''))
+                : 'Loading preview…'}
             </div>
           </div>
 

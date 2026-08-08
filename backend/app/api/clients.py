@@ -126,8 +126,8 @@ async def update_client(
     data = payload.model_dump(exclude_unset=True)
     if data.get("status") is not None:
         await client_service.set_status(session, client, data["status"], "changed by admin")
-    for field in ("notes", "full_name", "phone"):
-        if field in data:
+    for field in ("notes", "full_name", "phone", "language"):
+        if field in data and data[field] is not None:
             setattr(client, field, data[field])
     await session.commit()
 
