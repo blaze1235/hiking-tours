@@ -1,0 +1,228 @@
+"""Request/response models for the admin API."""
+from datetime import date, datetime
+from decimal import Decimal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.models import (
+    BroadcastSegment,
+    ClientStatus,
+    Difficulty,
+    InteractionType,
+    PaymentStatus,
+    TourStatus,
+)
+
+
+class ORM(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+# --- auth ------------------------------------------------------------------
+class LoginIn(BaseModel):
+    email: str
+    password: str
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    email: str
+
+
+# --- tours -----------------------------------------------------------------
+class TourIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    route_description: str | None = None
+    start_date: date
+    end_date: date | None = None
+    capacity: int = Field(ge=0, default=0)
+    price: Decimal = Field(ge=0, default=Decimal(0))
+    currency: str = "UZS"
+    difficulty: Difficulty = Difficulty.moderate
+    status: TourStatus = TourStatus.draft
+    meeting_point: str | None = None
+    what_to_bring: str | None = None
+
+
+class TourUpdate(BaseModel):
+    name: str | None = None
+    route_description: str | None = None
+    start_date: date | None = None
+    end_date: date | None = None
+    capacity: int | None = Field(default=None, ge=0)
+    price: Decimal | None = Field(default=None, ge=0)
+    currency: str | None = None
+    difficulty: Difficulty | None = None
+    status: TourStatus | None = None
+    meeting_point: str | None = None
+    what_to_bring: str | None = None
+
+
+class TourOut(ORM):
+    id: int
+    name: str
+    route_description: str | None
+    start_date: date
+    end_date: date | None
+    capacity: int
+    price: Decimal
+    currency: str
+    difficulty: Difficulty
+    status: TourStatus
+    meeting_point: str | None
+    what_to_bring: str | None
+    created_at: datetime
+    booked: int = 0
+    spots_left: int = 0
+
+
+class RosterEntry(BaseModel):
+    booking_id: int
+    client_id: int
+    full_name: str | None
+    phone: str | None
+    username: str | None
+    payment_status: PaymentStatus
+    amount_paid: Decimal
+    registered_at: datetime
+
+
+class BookingUpdate(BaseModel):
+    payment_status: PaymentStatus | None = None
+    amount_paid: Decimal | None = Field(default=None, ge=0)
+
+
+# --- clients ---------------------------------------------------------------
+class ClientOut(ORM):
+    id: int
+    telegram_id: int
+    full_name: str | None
+    phone: str | None
+    username: str | None
+    source: str | None
+    status: ClientStatus
+    first_contact_at: datetime
+    last_activity_at: datetime
+    notes: str | None
+    bookings_count: int = 0
+
+
+class ClientUpdate(BaseModel):
+    status: ClientStatus | None = None
+    notes: str | None = None
+    full_name: str | None = None
+    phone: str | None = None
+
+
+class InteractionOut(ORM):
+    id: int
+    type: InteractionType
+    content: str | None
+    created_at: datetime
+
+
+class ClientBookingOut(BaseModel):
+    booking_id: int
+    tour_id: int
+    tour_name: str
+    start_date: date
+    payment_status: PaymentStatus
+    amount_paid: Decimal
+    registered_at: datetime
+
+
+class ClientDetailOut(BaseModel):
+    client: ClientOut
+    bookings: list[ClientBookingOut]
+    interactions: list[InteractionOut]
+
+
+class NoteIn(BaseModel):
+    content: str = Field(min_length=1)
+
+
+# --- dashboard -------------------------------------------------------------
+class SourceStat(BaseModel):
+    source: str
+    leads: int
+    bookings: int
+    conversion: float
+    revenue: Decimal
+
+
+class UpcomingTour(BaseModel):
+    id: int
+    name: str
+    start_date: date
+    capacity: int
+    booked: int
+    spots_left: int
+    status: TourStatus
+
+
+class DashboardOut(BaseModel):
+    total_leads: int
+    leads_this_week: int
+    bookings_this_month: int
+    revenue: Decimal
+    conversion_rate: float
+    leads_by_source: list[SourceStat]
+    upcoming_tours: list[UpcomingTour]
+
+
+# --- broadcast -------------------------------------------------------------
+class BroadcastIn(BaseModel):
+    segment: BroadcastSegment
+    message: str | None = None
+    tour_id: int | None = None
+    include_register_button: bool = False
+
+
+class BroadcastPreviewOut(BaseModel):
+    segment: BroadcastSegment
+    recipients: int
+    message: str
+
+
+class BroadcastResultOut(BaseModel):
+    broadcast_id: int
+    recipients: int
+    delivered: int
+    failed: int
+
+
+class BroadcastOut(ORM):
+    id: int
+    segment: BroadcastSegment
+    tour_id: int | None
+    message: str
+    recipients: int
+    delivered: int
+    failed: int
+    created_at: datetime
+
+
+# --- tracking links --------------------------------------------------------
+class TrackingLinkIn(BaseModel):
+    label: str = Field(min_length=1, max_length=120, pattern=r"^[A-Za-z0-9_-]+$")
+    note: str | None = None
+
+
+class TrackingLinkOut(ORM):
+    id: int
+    label: str
+    note: str | None
+    created_at: datetime
+    url: str = ""
+    leads: int = 0
+    bookings: int = 0
+
+
+# --- campaign kits ---------------------------------------------------------
+class CampaignKitOut(BaseModel):
+    id: int
+    tour_id: int
+    model: str
+    created_at: datetime
+    kit: dict

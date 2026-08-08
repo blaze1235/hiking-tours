@@ -1,0 +1,101 @@
+"""FastAPI app: admin API + Telegram webhook, one Railway service."""
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from aiogram.types import Update
+from fastapi import APIRouter, FastAPI, Header, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from app.api import auth, broadcasts, clients, dashboard, links, tours
+from app.bot.bot import bot, dp, register_handlers
+from app.config import settings
+
+logging.basicConfig(level=logging.INFO)
+log = logging.getLogger(__name__)
+
+FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+
+
+async def _start_bot() -> asyncio.Task | None:
+    if not settings.BOT_TOKEN:
+        log.warning("BOT_TOKEN is not set — the bot is disabled.")
+        return None
+
+    register_handlers()
+    if settings.BOT_POLLING or not settings.PUBLIC_URL:
+        await bot.delete_webhook(drop_pending_updates=True)
+        log.info("Bot started in polling mode.")
+        return asyncio.create_task(dp.start_polling(bot, handle_signals=False))
+
+    url = settings.PUBLIC_URL.rstrip("/") + settings.webhook_path
+    await bot.set_webhook(
+        url,
+        secret_token=settings.WEBHOOK_SECRET,
+        drop_pending_updates=True,
+        allowed_updates=dp.resolve_used_update_types(),
+    )
+    log.info("Webhook set to %s", url)
+    return None
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    task = await _start_bot()
+    try:
+        yield
+    finally:
+        if task is not None:
+            task.cancel()
+        await bot.session.close()
+
+
+app = FastAPI(title="Hiking Tours Admin API", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    # Auth rides in the Authorization header, not cookies — and `*` origins are
+    # only legal when credentials are off.
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+for module in (auth, dashboard, tours, clients, broadcasts, links):
+    app.include_router(module.router)
+
+telegram = APIRouter(tags=["telegram"])
+
+
+@telegram.post(settings.webhook_path)
+async def telegram_webhook(
+    request: Request, x_telegram_bot_api_secret_token: str = Header(default="")
+) -> dict:
+    if x_telegram_bot_api_secret_token != settings.WEBHOOK_SECRET:
+        raise HTTPException(status_code=403, detail="Bad webhook secret")
+    register_handlers()
+    await dp.feed_update(bot, Update.model_validate(await request.json(), context={"bot": bot}))
+    return {"ok": True}
+
+
+app.include_router(telegram)
+
+
+@app.get("/health")
+async def health() -> dict:
+    return {"status": "ok"}
+
+
+# Serve the built dashboard from the same service when it has been built.
+if FRONTEND_DIST.is_dir():
+    app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def spa(full_path: str) -> FileResponse:
+        candidate = FRONTEND_DIST / full_path
+        if full_path and candidate.is_file():
+            return FileResponse(candidate)
+        return FileResponse(FRONTEND_DIST / "index.html")
