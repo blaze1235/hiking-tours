@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import type { Difficulty, Tour, TourStatus } from '../lib/types'
+import { useEffect, useState } from 'react'
+import { api } from '../lib/api'
+import type { Difficulty, MeetingPoint, Tour, TourStatus } from '../lib/types'
 
 export interface TourFormValues {
   name: string
@@ -11,6 +12,7 @@ export interface TourFormValues {
   currency: string
   difficulty: Difficulty
   status: TourStatus
+  meeting_point_id: number | null
   meeting_point: string
   what_to_bring: string
 }
@@ -25,6 +27,7 @@ const EMPTY: TourFormValues = {
   currency: 'UZS',
   difficulty: 'moderate',
   status: 'draft',
+  meeting_point_id: null,
   meeting_point: '',
   what_to_bring: '',
 }
@@ -40,6 +43,7 @@ export function toValues(tour: Tour): TourFormValues {
     currency: tour.currency,
     difficulty: tour.difficulty,
     status: tour.status,
+    meeting_point_id: tour.meeting_point_id,
     meeting_point: tour.meeting_point ?? '',
     what_to_bring: tour.what_to_bring ?? '',
   }
@@ -51,6 +55,7 @@ export function toPayload(values: TourFormValues) {
     ...values,
     end_date: values.end_date || null,
     route_description: values.route_description || null,
+    meeting_point_id: values.meeting_point_id,
     meeting_point: values.meeting_point || null,
     what_to_bring: values.what_to_bring || null,
     capacity: Number(values.capacity),
@@ -67,6 +72,14 @@ interface Props {
 
 export default function TourForm({ initial, submitLabel, busy, onSubmit, onCancel }: Props) {
   const [values, setValues] = useState<TourFormValues>(initial ?? EMPTY)
+  const [points, setPoints] = useState<MeetingPoint[]>([])
+
+  useEffect(() => {
+    api
+      .get<MeetingPoint[]>('/api/meeting-points')
+      .then(setPoints)
+      .catch(() => setPoints([]))
+  }, [])
 
   function set<K extends keyof TourFormValues>(key: K, value: TourFormValues[K]) {
     setValues((current) => ({ ...current, [key]: value }))
@@ -183,13 +196,37 @@ export default function TourForm({ initial, submitLabel, busy, onSubmit, onCance
         />
       </div>
       <div className="field">
-        <label htmlFor="tour-meeting">Meeting point</label>
-        <textarea
-          id="tour-meeting"
-          style={{ minHeight: 60 }}
-          value={values.meeting_point}
-          onChange={(e) => set('meeting_point', e.target.value)}
-        />
+        <label htmlFor="tour-meeting-point">Meeting point</label>
+        <select
+          id="tour-meeting-point"
+          value={values.meeting_point_id ?? 'custom'}
+          onChange={(e) =>
+            set('meeting_point_id', e.target.value === 'custom' ? null : Number(e.target.value))
+          }
+        >
+          <option value="custom">Custom / one-off…</option>
+          {points
+            .filter((point) => point.is_active || point.id === values.meeting_point_id)
+            .map((point) => (
+              <option key={point.id} value={point.id}>
+                {point.name} — {point.address}
+                {point.is_active ? '' : ' (inactive)'}
+              </option>
+            ))}
+        </select>
+        {values.meeting_point_id === null ? (
+          <textarea
+            aria-label="Custom meeting point"
+            style={{ minHeight: 60, marginTop: 8 }}
+            placeholder="Type a one-off meeting point, or save it under Meeting points to reuse it"
+            value={values.meeting_point}
+            onChange={(e) => set('meeting_point', e.target.value)}
+          />
+        ) : (
+          <p className="muted small" style={{ margin: '6px 0 0' }}>
+            Edit this spot's address under Meeting points — every tour using it updates.
+          </p>
+        )}
       </div>
       <div className="field">
         <label htmlFor="tour-bring">What to bring</label>

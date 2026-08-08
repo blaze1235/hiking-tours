@@ -285,6 +285,11 @@ async def register(callback: CallbackQuery, state: FSMContext) -> None:
         if tour.status == TourStatus.cancelled:
             await callback.answer(t("tour_cancelled", lang), show_alert=True)
             return
+        # `full` before the generic case: a tour that filled up while the client
+        # was reading should say so, not "no longer available".
+        if tour.status == TourStatus.full:
+            await callback.answer(t("tour_full", lang), show_alert=True)
+            return
         if tour.status != TourStatus.open:
             await callback.answer(t("tour_gone", lang), show_alert=True)
             return

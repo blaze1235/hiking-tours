@@ -42,6 +42,7 @@ class TourIn(BaseModel):
     currency: str = "UZS"
     difficulty: Difficulty = Difficulty.moderate
     status: TourStatus = TourStatus.draft
+    meeting_point_id: int | None = None
     meeting_point: str | None = None
     what_to_bring: str | None = None
 
@@ -56,6 +57,7 @@ class TourUpdate(BaseModel):
     currency: str | None = None
     difficulty: Difficulty | None = None
     status: TourStatus | None = None
+    meeting_point_id: int | None = None
     meeting_point: str | None = None
     what_to_bring: str | None = None
 
@@ -71,11 +73,14 @@ class TourOut(ORM):
     currency: str
     difficulty: Difficulty
     status: TourStatus
+    meeting_point_id: int | None
     meeting_point: str | None
     what_to_bring: str | None
     created_at: datetime
     booked: int = 0
     spots_left: int = 0
+    # What the bot actually shows: the saved point, or the free-text fallback.
+    resolved_meeting_point: str | None = None
 
 
 class RosterEntry(BaseModel):
@@ -225,10 +230,26 @@ class TrackingLinkOut(ORM):
     bookings: int = 0
 
 
-# --- campaign kits ---------------------------------------------------------
-class CampaignKitOut(BaseModel):
+# --- meeting points --------------------------------------------------------
+class MeetingPointIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    address: str = Field(min_length=1)
+    notes: str | None = None
+    is_active: bool = True
+
+
+class MeetingPointUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    address: str | None = Field(default=None, min_length=1)
+    notes: str | None = None
+    is_active: bool | None = None
+
+
+class MeetingPointOut(ORM):
     id: int
-    tour_id: int
-    model: str
+    name: str
+    address: str
+    notes: str | None
+    is_active: bool
     created_at: datetime
-    kit: dict
+    tours_count: int = 0

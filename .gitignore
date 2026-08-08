@@ -16,3 +16,6 @@ frontend/dist/
 
 # build artifacts
 *.tsbuildinfo
+
+# tests
+.pytest_cache/

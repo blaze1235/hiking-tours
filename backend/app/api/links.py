@@ -36,13 +36,12 @@ async def list_links(session: SessionDep, admin: AdminDep) -> list[TrackingLinkO
     for link in links.all():
         leads, bookings = perf.get(link.label, (0, 0))
         out.append(
-            TrackingLinkOut.model_validate(
-                link,
+            TrackingLinkOut.model_validate(link).model_copy(
                 update={
                     "url": settings.start_link(link.label),
                     "leads": leads,
                     "bookings": bookings,
-                },
+                }
             )
         )
     return out
@@ -58,8 +57,8 @@ async def create_link(
     link = TrackingLink(label=payload.label, note=payload.note)
     session.add(link)
     await session.commit()
-    return TrackingLinkOut.model_validate(
-        link, update={"url": settings.start_link(link.label), "leads": 0, "bookings": 0}
+    return TrackingLinkOut.model_validate(link).model_copy(
+        update={"url": settings.start_link(link.label), "leads": 0, "bookings": 0}
     )
 
 
@@ -77,10 +76,13 @@ async def delete_link(link_id: int, session: SessionDep, admin: AdminDep) -> Non
 async def source_performance(session: SessionDep, admin: AdminDep) -> list[dict]:
     """Every source that has produced a lead, ranked — including untracked/organic ones."""
     booked_flag = case((Client.status.in_(BOOKED), 1), else_=0)
+    # One expression object, reused below. Calling coalesce() a second time
+    # emits a separate bind param and Postgres then rejects the GROUP BY.
+    source = func.coalesce(Client.source, "unknown")
     rows = (
         await session.execute(
             select(
-                func.coalesce(Client.source, "unknown").label("source"),
+                source.label("source"),
                 func.count(func.distinct(Client.id)).label("leads"),
                 func.coalesce(func.sum(booked_flag), 0).label("booked_clients"),
                 func.count(Booking.id).label("bookings"),
@@ -88,7 +90,7 @@ async def source_performance(session: SessionDep, admin: AdminDep) -> list[dict]
             )
             .select_from(Client)
             .outerjoin(Booking, Booking.client_id == Client.id)
-            .group_by(func.coalesce(Client.source, "unknown"))
+            .group_by(source)
             .order_by(func.count(func.distinct(Client.id)).desc())
         )
     ).all()

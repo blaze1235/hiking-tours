@@ -16,11 +16,24 @@ export interface Tour {
   currency: string
   difficulty: Difficulty
   status: TourStatus
+  meeting_point_id: number | null
   meeting_point: string | null
   what_to_bring: string | null
   created_at: string
   booked: number
   spots_left: number
+  /** What the bot shows: the saved point, or the free-text fallback. */
+  resolved_meeting_point: string | null
+}
+
+export interface MeetingPoint {
+  id: number
+  name: string
+  address: string
+  notes: string | null
+  is_active: boolean
+  created_at: string
+  tours_count: number
 }
 
 export interface RosterEntry {
@@ -134,16 +147,3 @@ export interface TrackingLink {
   bookings: number
 }
 
-export interface CampaignKit {
-  id: number
-  tour_id: number
-  model: string
-  created_at: string
-  kit: {
-    captions: { angle: string; text: string }[]
-    hooks: string[]
-    reel_concept: { idea: string; shot_list: string[]; audio_vibe: string }
-    hashtags: string[]
-    best_time_to_post: string
-  }
-}

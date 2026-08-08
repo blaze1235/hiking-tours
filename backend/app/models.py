@@ -16,6 +16,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -107,6 +108,23 @@ class Client(Base):
     )
 
 
+class MeetingPoint(Base):
+    """A reusable pickup spot, so common ones are saved once and picked later."""
+
+    __tablename__ = "meeting_points"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), unique=True)
+    address: Mapped[str] = mapped_column(Text)
+    notes: Mapped[str | None] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    tours: Mapped[list["Tour"]] = relationship(back_populates="meeting_point_ref")
+
+
 class Tour(Base):
     __tablename__ = "tours"
 
@@ -124,6 +142,11 @@ class Tour(Base):
     status: Mapped[TourStatus] = mapped_column(
         _enum(TourStatus, "tour_status"), default=TourStatus.draft, index=True
     )
+    # Either pick a saved meeting point or type a one-off into `meeting_point`.
+    # `resolved_meeting_point` is what the bot actually shows.
+    meeting_point_id: Mapped[int | None] = mapped_column(
+        ForeignKey("meeting_points.id", ondelete="SET NULL")
+    )
     meeting_point: Mapped[str | None] = mapped_column(Text)
     what_to_bring: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
@@ -133,9 +156,20 @@ class Tour(Base):
     bookings: Mapped[list["Booking"]] = relationship(
         back_populates="tour", cascade="all, delete-orphan"
     )
-    campaign_kits: Mapped[list["CampaignKit"]] = relationship(
-        back_populates="tour", cascade="all, delete-orphan"
+    # selectin, not lazy: the bot reads this outside the loading context, and a
+    # lazy load under asyncio raises MissingGreenlet.
+    meeting_point_ref: Mapped["MeetingPoint | None"] = relationship(
+        back_populates="tours", lazy="selectin"
     )
+
+    @property
+    def resolved_meeting_point(self) -> str | None:
+        """The saved point wins; the free-text field is the fallback."""
+        if self.meeting_point_ref is not None:
+            point = self.meeting_point_ref
+            text = f"{point.name} — {point.address}"
+            return f"{text}\n{point.notes}" if point.notes else text
+        return self.meeting_point
 
 
 class Booking(Base):
@@ -201,21 +235,6 @@ class Broadcast(Base):
         DateTime(timezone=True), server_default=func.now()
     )
 
-
-class CampaignKit(Base):
-    """A generated Instagram marketing kit, stored so it can be reviewed/regenerated."""
-
-    __tablename__ = "campaign_kits"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    tour_id: Mapped[int] = mapped_column(ForeignKey("tours.id", ondelete="CASCADE"), index=True)
-    model: Mapped[str] = mapped_column(String(80))
-    content: Mapped[str] = mapped_column(Text)  # JSON blob of the kit
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
-
-    tour: Mapped[Tour] = relationship(back_populates="campaign_kits")
 
 
 class TrackingLink(Base):

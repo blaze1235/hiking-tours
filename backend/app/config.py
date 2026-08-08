@@ -20,7 +20,6 @@ class Settings(BaseSettings):
     BOT_TOKEN: str = ""
     BOT_USERNAME: str = "YourBot"
     ADMIN_JWT_SECRET: str = "change-me"
-    ANTHROPIC_API_KEY: str = ""
 
     # Public https URL of this service. Set on Railway to enable webhook mode.
     PUBLIC_URL: str = ""

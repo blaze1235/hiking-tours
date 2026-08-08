@@ -9,13 +9,15 @@ database.
 hiking-tours/
 ├── backend/            FastAPI + aiogram + SQLAlchemy
 │   ├── app/
-│   │   ├── api/        admin REST API (auth, dashboard, tours, clients, broadcasts, links)
+│   │   ├── api/        admin REST API (auth, dashboard, tours, clients,
+│   │   │                broadcasts, links, meeting points)
 │   │   ├── bot/        aiogram handlers, keyboards, copy, broadcast engine
-│   │   ├── services/   tours, clients, AI campaign generation
+│   │   ├── services/   tours, clients
 │   │   ├── main.py     app factory, Telegram webhook, static frontend
 │   │   └── models.py   the schema
 │   ├── alembic/        migrations
-│   └── scripts/        create_admin.py, seed.py
+│   ├── scripts/        create_admin.py, seed.py
+│   └── tests/          pytest suite (needs a local Postgres)
 ├── frontend/           React + TypeScript (Vite)
 ├── Dockerfile          builds both, serves both from one process
 └── railway.json
@@ -31,7 +33,7 @@ so a tour that fills up mid-flow can't be overbooked.
 
 **Dashboard** — KPIs and a prominent leads-by-source view, tour CRUD with
 per-tour rosters and payment marking, a searchable CRM with full interaction
-timelines, segment broadcasts, an AI Instagram campaign generator, and a
+timelines, segment broadcasts, reusable meeting points, and a
 one-input tracking-link generator.
 
 **Attribution** — every client is tagged with the source label from the link
@@ -106,7 +108,6 @@ railway run python -m scripts.create_admin
    | `BOT_USERNAME` | your bot's username, no `@` |
    | `ADMIN_JWT_SECRET` | `openssl rand -hex 32` |
    | `WEBHOOK_SECRET` | `openssl rand -hex 16` |
-   | `ANTHROPIC_API_KEY` | from console.anthropic.com |
    | `PUBLIC_URL` | see step 6 |
 
 5. Deploy. The Dockerfile builds the dashboard, installs the backend, runs
@@ -149,18 +150,20 @@ The dashboard's **Leads by source** table and the **Source performance** table
 on the links page rank every source by leads, bookings, conversion and revenue —
 including organic sources that never had a saved link.
 
-## AI campaign generator
 
-The **Generate Instagram campaign** button on a tour page calls the Anthropic
-API with that tour's details and returns 3 caption variants (adventure, scenery,
-value), 5 reel hooks, a reel concept with a shot list, 15–20 hashtags and a
-best-time-to-post suggestion. Kits are stored against the tour, so you can
-review old ones or regenerate.
+## Meeting points
 
-The prompt lives in
-[`backend/app/services/ai_campaign_prompt.py`](backend/app/services/ai_campaign_prompt.py)
-— tone, audience, angles and output shape are all editable there without
-touching app logic.
+The spots you use over and over live under **Meeting points** — name, address and
+optional notes. When creating a tour, pick one from the dropdown instead of
+retyping it; the bot shows `Name — Address` plus the notes.
+
+Editing a saved point updates every tour that uses it, which is the point: if a
+pickup spot moves, you change it once. A tour can still take a one-off address
+via **Custom / one-off…**, stored on the tour itself.
+
+A point that a tour depends on cannot be deleted — deleting it would strip that
+tour's meeting point and quietly change what registered clients were told.
+Deactivate it instead: it disappears from the picker but existing tours keep it.
 
 ## Broadcasts
 
@@ -184,6 +187,26 @@ duplicate registration impossible even under a race.
 
 Every meaningful bot event lands in `interactions`, which is what the client
 timeline in the CRM renders.
+
+## Tests
+
+The suite runs against a real Postgres — the app uses Postgres-only SQL
+(`greatest()`, enum types), so SQLite would prove nothing. The schema is built
+by running the actual migrations, so each run also verifies they apply cleanly
+from scratch.
+
+```bash
+cd backend && .venv/bin/python -m pytest
+```
+
+It expects a local Postgres on `localhost:5432` with permission to create a
+`hiking_test` database. Override with `TEST_ADMIN_DB` and `TEST_DB_NAME`.
+
+Coverage: auth, tour CRUD and filtering, meeting points, rosters and payment,
+the CRM, tracking links and attribution maths, dashboard KPIs, broadcast
+segments, and the full bot conversation — language selection, onboarding,
+registration, duplicate and full-tour handling, and a concurrent race for the
+last spot.
 
 ## Migrations
 

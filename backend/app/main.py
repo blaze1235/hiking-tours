@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import auth, broadcasts, clients, dashboard, links, tours
+from app.api import auth, broadcasts, clients, dashboard, links, meeting_points, tours
 from app.bot.bot import bot, dp, register_handlers
 from app.bot.i18n import COMMAND_MENU, DEFAULT
 from app.config import settings
@@ -79,7 +79,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for module in (auth, dashboard, tours, clients, broadcasts, links):
+for module in (auth, dashboard, tours, clients, broadcasts, links, meeting_points):
     app.include_router(module.router)
 
 telegram = APIRouter(tags=["telegram"])
@@ -108,9 +108,21 @@ async def health() -> dict:
 if FRONTEND_DIST.is_dir():
     app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
 
+    # Anything the API owns must 404 as JSON. Without this the catch-all below
+    # answers an unknown /api/... path with index.html and a 200, so a typo or a
+    # removed endpoint looks like a success that returns HTML.
+    API_PREFIXES = ("api", "telegram", "docs", "redoc", "openapi.json", "health")
+
     @app.get("/{full_path:path}", include_in_schema=False)
     async def spa(full_path: str) -> FileResponse:
-        candidate = FRONTEND_DIST / full_path
-        if full_path and candidate.is_file():
+        if full_path.split("/", 1)[0] in API_PREFIXES:
+            raise HTTPException(status_code=404, detail="Not found")
+        candidate = (FRONTEND_DIST / full_path).resolve()
+        # Never serve outside the build directory, whatever the path contains.
+        if (
+            full_path
+            and candidate.is_file()
+            and candidate.is_relative_to(FRONTEND_DIST.resolve())
+        ):
             return FileResponse(candidate)
         return FileResponse(FRONTEND_DIST / "index.html")

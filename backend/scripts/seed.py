@@ -18,6 +18,7 @@ from app.models import (
     Difficulty,
     Interaction,
     InteractionType,
+    MeetingPoint,
     PaymentStatus,
     Tour,
     TourStatus,
@@ -39,7 +40,7 @@ TOURS = [
         price=Decimal("450000"),
         difficulty=Difficulty.moderate,
         status=TourStatus.open,
-        meeting_point="Tashkent, Alay Bazaar parking, 06:30. Minibus leaves at 06:45 sharp.",
+        meeting_point_name="Alay Bazaar",
         what_to_bring=(
             "Trail shoes or boots, 2 L water, packed lunch, windbreaker, sun hat, sunscreen, "
             "power bank. Trekking poles if you have them."
@@ -57,7 +58,7 @@ TOURS = [
         price=Decimal("890000"),
         difficulty=Difficulty.hard,
         status=TourStatus.open,
-        meeting_point="Tashkent, Turkiston stadium, Saturday 05:30.",
+        meeting_point_name="Turkiston stadium",
         what_to_bring=(
             "Sleeping bag (0 °C comfort), headlamp, 3 L water capacity, warm layer for the night, "
             "swimwear, passport for the border-zone checkpoint."
@@ -75,7 +76,7 @@ TOURS = [
         price=Decimal("320000"),
         difficulty=Difficulty.easy,
         status=TourStatus.open,
-        meeting_point="Tashkent, Buyuk Ipak Yoli metro, 07:00.",
+        meeting_point_name="Buyuk Ipak Yoli metro",
         what_to_bring="Shoes that can get wet, spare socks, 1.5 L water, snacks, towel.",
     ),
 ]
@@ -93,6 +94,13 @@ CLIENTS = [
          username="kamila_a", source="friend_referral", status=ClientStatus.repeat),
 ]
 
+MEETING_POINTS = [
+    ("Alay Bazaar", "Tashkent, Alay Bazaar parking, Amir Temur ko'chasi",
+     "Minibus leaves 15 minutes after the meeting time — do not be late."),
+    ("Turkiston stadium", "Tashkent, Turkiston stadium main entrance", None),
+    ("Buyuk Ipak Yoli metro", "Tashkent, Buyuk Ipak Yoli metro, street exit by the kiosks", None),
+]
+
 LINKS = [
     ("instagram_bio", "Permanent link in the Instagram profile bio"),
     ("story_oct", "October story series"),
@@ -102,11 +110,24 @@ LINKS = [
 
 async def main() -> None:
     async with SessionLocal() as session:
+        points: dict[str, MeetingPoint] = {}
+        for name, address, notes in MEETING_POINTS:
+            point = await session.scalar(select(MeetingPoint).where(MeetingPoint.name == name))
+            if point is None:
+                point = MeetingPoint(name=name, address=address, notes=notes)
+                session.add(point)
+            points[name] = point
+        await session.flush()
+
         tours: dict[str, Tour] = {}
         for spec in TOURS:
+            spec = dict(spec)
+            point_name = spec.pop("meeting_point_name", None)
             tour = await session.scalar(select(Tour).where(Tour.name == spec["name"]))
             if tour is None:
                 tour = Tour(**spec)
+                if point_name:
+                    tour.meeting_point_id = points[point_name].id
                 session.add(tour)
             tours[spec["name"]] = tour
 
@@ -155,7 +176,10 @@ async def main() -> None:
                 )
 
         await session.commit()
-        print(f"Seeded {len(TOURS)} tours, {len(CLIENTS)} clients, {len(bookings)} bookings.")
+        print(
+            f"Seeded {len(MEETING_POINTS)} meeting points, {len(TOURS)} tours, "
+            f"{len(CLIENTS)} clients, {len(bookings)} bookings."
+        )
 
 
 if __name__ == "__main__":

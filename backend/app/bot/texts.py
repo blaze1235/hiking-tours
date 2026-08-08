@@ -57,8 +57,8 @@ def tour_card(tour: Tour, spots_left: int, lang: Language) -> str:
     ]
     if tour.route_description:
         lines += ["", f"<b>{t('route', lang)}</b>\n{escape(tour.route_description)}"]
-    if tour.meeting_point:
-        lines += ["", f"<b>{t('meeting_point', lang)}</b>\n{escape(tour.meeting_point)}"]
+    if tour.resolved_meeting_point:
+        lines += ["", f"<b>{t('meeting_point', lang)}</b>\n{escape(tour.resolved_meeting_point)}"]
     if tour.what_to_bring:
         lines += ["", f"<b>{t('what_to_bring', lang)}</b>\n{escape(tour.what_to_bring)}"]
     return "\n".join(lines)
@@ -73,8 +73,8 @@ def booking_confirmation(tour: Tour, lang: Language) -> str:
         f"📅 {long_date(tour.start_date, lang)}",
         f"💰 {amount}",
     ]
-    if tour.meeting_point:
-        lines += ["", f"📍 <b>{t('meeting_point', lang)}</b>\n{escape(tour.meeting_point)}"]
+    if tour.resolved_meeting_point:
+        lines += ["", f"📍 <b>{t('meeting_point', lang)}</b>\n{escape(tour.resolved_meeting_point)}"]
     if tour.what_to_bring:
         lines += ["", f"🎒 <b>{t('bring', lang)}</b>\n{escape(tour.what_to_bring)}"]
     lines += [

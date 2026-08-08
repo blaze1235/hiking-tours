@@ -12,13 +12,23 @@ booking_count = (
 
 
 def with_spots_left() -> Select:
-    """SELECT tours.*, spots_left — capacity minus active bookings, floored at 0."""
+    """SELECT tours.*, spots_left — capacity minus active bookings, floored at 0.
+
+    populate_existing because sessions are created with expire_on_commit=False:
+    re-reading a tour after a write would otherwise return the identity-mapped
+    object with stale relationships — a cleared meeting point still showing the
+    old one.
+    """
     taken = func.coalesce(booking_count.c.taken, 0)
-    return select(
-        Tour,
-        taken.label("taken"),
-        func.greatest(Tour.capacity - taken, 0).label("spots_left"),
-    ).outerjoin(booking_count, booking_count.c.tour_id == Tour.id)
+    return (
+        select(
+            Tour,
+            taken.label("taken"),
+            func.greatest(Tour.capacity - taken, 0).label("spots_left"),
+        )
+        .outerjoin(booking_count, booking_count.c.tour_id == Tour.id)
+        .execution_options(populate_existing=True)
+    )
 
 
 async def list_tours(session: AsyncSession, status: TourStatus | None = None) -> list[dict]:

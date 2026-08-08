@@ -63,7 +63,10 @@ async def list_clients(
             stmt.order_by(Client.last_activity_at.desc()).limit(limit).offset(offset)
         )
     ).all()
-    return [ClientOut.model_validate(c, update={"bookings_count": int(n)}) for c, n in rows]
+    return [
+        ClientOut.model_validate(c).model_copy(update={"bookings_count": int(n)})
+        for c, n in rows
+    ]
 
 
 @router.get("/sources", response_model=list[str])
@@ -98,7 +101,9 @@ async def client_detail(client_id: int, session: SessionDep, admin: AdminDep) ->
     ).all()
 
     return ClientDetailOut(
-        client=ClientOut.model_validate(client, update={"bookings_count": len(booking_rows)}),
+        client=ClientOut.model_validate(client).model_copy(
+            update={"bookings_count": len(booking_rows)}
+        ),
         bookings=[
             ClientBookingOut(
                 booking_id=b.id,
@@ -134,7 +139,9 @@ async def update_client(
     count = await session.scalar(
         select(func.count(Booking.id)).where(Booking.client_id == client_id)
     )
-    return ClientOut.model_validate(client, update={"bookings_count": int(count or 0)})
+    return ClientOut.model_validate(client).model_copy(
+        update={"bookings_count": int(count or 0)}
+    )
 
 
 @router.post("/{client_id}/notes", response_model=InteractionOut)

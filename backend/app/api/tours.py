@@ -1,6 +1,4 @@
-"""Tour CRUD, roster management, announcements and AI campaign kits."""
-import json
-
+"""Tour CRUD, roster management and announcements."""
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
 
@@ -11,10 +9,10 @@ from app.deps import AdminDep, SessionDep
 from app.models import (
     Booking,
     BroadcastSegment,
-    CampaignKit,
     Client,
     InteractionType,
     Language,
+    MeetingPoint,
     Tour,
     TourStatus,
 )
@@ -23,13 +21,11 @@ from app.schemas import (
     BroadcastIn,
     BroadcastPreviewOut,
     BroadcastResultOut,
-    CampaignKitOut,
     RosterEntry,
     TourIn,
     TourOut,
     TourUpdate,
 )
-from app.services import ai_campaign
 from app.services import clients as client_service
 from app.services import tours as tour_service
 
@@ -37,9 +33,23 @@ router = APIRouter(prefix="/api/tours", tags=["tours"])
 
 
 def _out(row: dict) -> TourOut:
-    return TourOut.model_validate(
-        row["tour"], update={"booked": int(row["taken"]), "spots_left": int(row["spots_left"])}
+    tour: Tour = row["tour"]
+    # model_validate has no `update=`; that is model_copy. Build then copy.
+    return TourOut.model_validate(tour).model_copy(
+        update={
+            "booked": int(row["taken"]),
+            "spots_left": int(row["spots_left"]),
+            "resolved_meeting_point": tour.resolved_meeting_point,
+        }
     )
+
+
+async def _check_meeting_point(session, meeting_point_id: int | None) -> None:
+    """A dangling FK would 500 on the next read, so reject it at the door."""
+    if meeting_point_id is None:
+        return
+    if await session.get(MeetingPoint, meeting_point_id) is None:
+        raise HTTPException(status_code=422, detail="That meeting point does not exist")
 
 
 async def _load(session, tour_id: int) -> dict:
@@ -63,6 +73,7 @@ async def get_tour(tour_id: int, session: SessionDep, admin: AdminDep) -> TourOu
 
 @router.post("", response_model=TourOut, status_code=status.HTTP_201_CREATED)
 async def create_tour(payload: TourIn, session: SessionDep, admin: AdminDep) -> TourOut:
+    await _check_meeting_point(session, payload.meeting_point_id)
     tour = Tour(**payload.model_dump())
     session.add(tour)
     await session.commit()
@@ -73,8 +84,11 @@ async def create_tour(payload: TourIn, session: SessionDep, admin: AdminDep) -> 
 async def update_tour(
     tour_id: int, payload: TourUpdate, session: SessionDep, admin: AdminDep
 ) -> TourOut:
+    data = payload.model_dump(exclude_unset=True)
+    if "meeting_point_id" in data:
+        await _check_meeting_point(session, data["meeting_point_id"])
     tour: Tour = (await _load(session, tour_id))["tour"]
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    for field, value in data.items():
         setattr(tour, field, value)
     await session.commit()
     return _out(await _load(session, tour_id))
@@ -227,35 +241,3 @@ async def announce(
     )
 
 
-# --- AI campaign kits ------------------------------------------------------
-def _kit_out(kit: CampaignKit) -> CampaignKitOut:
-    return CampaignKitOut(
-        id=kit.id,
-        tour_id=kit.tour_id,
-        model=kit.model,
-        created_at=kit.created_at,
-        kit=json.loads(kit.content),
-    )
-
-
-@router.get("/{tour_id}/campaigns", response_model=list[CampaignKitOut])
-async def list_campaigns(tour_id: int, session: SessionDep, admin: AdminDep) -> list[CampaignKitOut]:
-    kits = (
-        await session.scalars(
-            select(CampaignKit)
-            .where(CampaignKit.tour_id == tour_id)
-            .order_by(CampaignKit.created_at.desc())
-        )
-    ).all()
-    return [_kit_out(k) for k in kits]
-
-
-@router.post("/{tour_id}/campaigns", response_model=CampaignKitOut)
-async def generate_campaign(tour_id: int, session: SessionDep, admin: AdminDep) -> CampaignKitOut:
-    row = await _load(session, tour_id)
-    try:
-        kit = await ai_campaign.generate(session, row["tour"], int(row["spots_left"]))
-    except ai_campaign.CampaignError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    await session.commit()
-    return _kit_out(kit)
