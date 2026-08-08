@@ -30,10 +30,10 @@ export default function Login() {
         </p>
         {error && <div className="error">{error}</div>}
         <div className="field">
-          <label htmlFor="email">Email</label>
+          <label htmlFor="email">Email or username</label>
           <input
             id="email"
-            type="email"
+            type="text"
             autoComplete="username"
             required
             value={email}
