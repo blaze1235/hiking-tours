@@ -10,7 +10,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import auth, broadcasts, clients, dashboard, links, meeting_points, tours
+from app.api import (
+    auth,
+    broadcasts,
+    clients,
+    dashboard,
+    links,
+    meeting_points,
+    receipts,
+    tours,
+)
 from app.bot.bot import bot, dp, register_handlers
 from app.bot.i18n import COMMAND_MENU, DEFAULT
 from app.config import settings
@@ -79,7 +88,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for module in (auth, dashboard, tours, clients, broadcasts, links, meeting_points):
+for module in (auth, dashboard, tours, clients, broadcasts, links, meeting_points, receipts):
     app.include_router(module.router)
 
 telegram = APIRouter(tags=["telegram"])

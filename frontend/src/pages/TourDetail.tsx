@@ -1,16 +1,22 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import AnnounceDialog from '../components/AnnounceDialog'
+import AuthImage from '../components/AuthImage'
+import ReceiptCard from '../components/ReceiptCard'
 import Modal from '../components/Modal'
 import TourForm, { toPayload, toValues, type TourFormValues } from '../components/TourForm'
-import { api } from '../lib/api'
+import { api, token } from '../lib/api'
 import { day, money, moment } from '../lib/format'
-import type { PaymentStatus, RosterEntry, Tour } from '../lib/types'
+import type { PaymentStatus, Receipt, RosterEntry, Tour, TourImage } from '../lib/types'
 
 export default function TourDetail() {
   const { id } = useParams()
   const [tour, setTour] = useState<Tour | null>(null)
   const [roster, setRoster] = useState<RosterEntry[]>([])
+  const [images, setImages] = useState<TourImage[]>([])
+  const [receipts, setReceipts] = useState<Receipt[]>([])
+  const [uploading, setUploading] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
   const [error, setError] = useState('')
   const [editing, setEditing] = useState(false)
   const [announcing, setAnnouncing] = useState(false)
@@ -18,12 +24,16 @@ export default function TourDetail() {
 
   const load = useCallback(async () => {
     try {
-      const [t, r] = await Promise.all([
+      const [t, r, imgs, rcpts] = await Promise.all([
         api.get<Tour>(`/api/tours/${id}`),
         api.get<RosterEntry[]>(`/api/tours/${id}/roster`),
+        api.get<TourImage[]>(`/api/tours/${id}/images`),
+        api.get<Receipt[]>(`/api/receipts?tour_id=${id}`),
       ])
       setTour(t)
       setRoster(r)
+      setImages(imgs)
+      setReceipts(rcpts)
     } catch (err) {
       setError((err as Error).message)
     }
@@ -62,6 +72,39 @@ export default function TourDetail() {
   async function remove(bookingId: number, name: string | null) {
     if (!confirm(`Remove ${name ?? 'this client'} from the tour?`)) return
     await api.del(`/api/tours/${id}/roster/${bookingId}`)
+    await load()
+  }
+
+  async function uploadPhotos(files: FileList | null) {
+    if (!files || files.length === 0) return
+    setUploading(true)
+    setError('')
+    try {
+      for (const file of Array.from(files)) {
+        const body = new FormData()
+        body.append('file', file)
+        const response = await fetch(`/api/tours/${id}/images`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token.get() ?? ''}` },
+          body,
+        })
+        if (!response.ok) {
+          const detail = await response.json().catch(() => ({}))
+          throw new Error(detail.detail ?? `Upload failed (${response.status})`)
+        }
+      }
+      await load()
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setUploading(false)
+      if (fileInput.current) fileInput.current.value = ''
+    }
+  }
+
+  async function deletePhoto(imageId: number) {
+    if (!confirm('Delete this photo?')) return
+    await api.del(`/api/tours/${id}/images/${imageId}`)
     await load()
   }
 
@@ -118,6 +161,62 @@ export default function TourDetail() {
           </p>
         )}
       </div>
+
+      <div className="card">
+        <div className="page-head" style={{ marginBottom: 12 }}>
+          <h2 style={{ margin: 0 }}>Photos ({images.length})</h2>
+          <div className="row">
+            <input
+              ref={fileInput}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              multiple
+              style={{ display: 'none' }}
+              onChange={(e) => uploadPhotos(e.target.files)}
+            />
+            <button
+              className="primary"
+              disabled={uploading}
+              onClick={() => fileInput.current?.click()}
+            >
+              {uploading ? 'Uploading…' : '+ Add photos'}
+            </button>
+          </div>
+        </div>
+        {images.length === 0 ? (
+          <p className="muted small" style={{ margin: 0 }}>
+            No photos yet. Clients see these in the bot before the tour details — JPEG, PNG or
+            WebP, up to 5 MB each.
+          </p>
+        ) : (
+          <div className="gallery">
+            {images.map((image) => (
+              <figure key={image.id}>
+                <AuthImage src={image.url} alt={image.filename ?? 'Tour photo'} />
+                <button className="danger" onClick={() => deletePhoto(image.id)}>
+                  ✕
+                </button>
+              </figure>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <h2>Payment receipts ({receipts.length})</h2>
+        {receipts.length === 0 ? (
+          <p className="muted small" style={{ margin: 0 }}>
+            No receipts sent for this tour yet.
+          </p>
+        ) : (
+          <p className="muted small">
+            {receipts.filter((r) => r.status === 'pending').length} waiting for review.
+          </p>
+        )}
+      </div>
+      {receipts.map((receipt) => (
+        <ReceiptCard key={receipt.id} receipt={receipt} onDecided={load} />
+      ))}
 
       <div className="card">
         <h2>Roster ({roster.length})</h2>

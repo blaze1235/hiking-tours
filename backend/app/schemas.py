@@ -2,7 +2,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models import (
     BroadcastSegment,
@@ -11,6 +11,7 @@ from app.models import (
     InteractionType,
     Language,
     PaymentStatus,
+    ReceiptStatus,
     TourStatus,
 )
 
@@ -253,3 +254,51 @@ class MeetingPointOut(ORM):
     is_active: bool
     created_at: datetime
     tours_count: int = 0
+
+
+# --- tour images -----------------------------------------------------------
+class TourImageOut(ORM):
+    id: int
+    tour_id: int
+    content_type: str
+    filename: str | None
+    byte_size: int
+    sort_order: int
+    created_at: datetime
+    url: str = ""
+
+
+# --- payment receipts ------------------------------------------------------
+class ReceiptOut(BaseModel):
+    id: int
+    booking_id: int
+    client_id: int
+    client_name: str | None
+    client_phone: str | None
+    tour_id: int
+    tour_name: str
+    tour_price: Decimal
+    currency: str
+    payment_status: PaymentStatus
+    amount_paid: Decimal
+    status: ReceiptStatus
+    amount: Decimal | None
+    caption: str | None
+    review_note: str | None
+    reviewed_by: str | None
+    reviewed_at: datetime | None
+    created_at: datetime
+    photo_url: str
+
+
+class ReceiptDecision(BaseModel):
+    status: ReceiptStatus
+    amount: Decimal | None = Field(default=None, ge=0)
+    note: str | None = None
+
+    @field_validator("status")
+    @classmethod
+    def not_pending(cls, value: ReceiptStatus) -> ReceiptStatus:
+        if value is ReceiptStatus.pending:
+            raise ValueError("A decision must be approved or rejected")
+        return value

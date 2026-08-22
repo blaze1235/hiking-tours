@@ -4,6 +4,7 @@ export type TourStatus = 'draft' | 'open' | 'full' | 'completed' | 'cancelled'
 export type PaymentStatus = 'unpaid' | 'deposit' | 'paid'
 export type Segment = 'all' | 'past_clients' | 'never_booked' | 'tour_attendees'
 export type Language = 'en' | 'ru' | 'uz'
+export type ReceiptStatus = 'pending' | 'approved' | 'rejected'
 
 export interface Tour {
   id: number
@@ -147,3 +148,35 @@ export interface TrackingLink {
   bookings: number
 }
 
+export interface TourImage {
+  id: number
+  tour_id: number
+  content_type: string
+  filename: string | null
+  byte_size: number
+  sort_order: number
+  created_at: string
+  url: string
+}
+
+export interface Receipt {
+  id: number
+  booking_id: number
+  client_id: number
+  client_name: string | null
+  client_phone: string | null
+  tour_id: number
+  tour_name: string
+  tour_price: string
+  currency: string
+  payment_status: PaymentStatus
+  amount_paid: string
+  status: ReceiptStatus
+  amount: string | null
+  caption: string | null
+  review_note: string | null
+  reviewed_by: string | null
+  reviewed_at: string | null
+  created_at: string
+  photo_url: string
+}

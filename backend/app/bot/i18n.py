@@ -191,6 +191,7 @@ STRINGS: dict[str, dict[Language, str]] = {
             "<b>What I can do</b>\n\n"
             "/tours — browse open treks\n"
             "/mytours — your registrations\n"
+            "/receipt — send a payment receipt\n"
             "/language — change language\n"
             "/help — this message\n\n"
             "Questions about a trek? Just message us here and we'll reply."
@@ -199,6 +200,7 @@ STRINGS: dict[str, dict[Language, str]] = {
             "<b>Что я умею</b>\n\n"
             "/tours — открытые походы\n"
             "/mytours — ваши записи\n"
+            "/receipt — отправить чек об оплате\n"
             "/language — сменить язык\n"
             "/help — это сообщение\n\n"
             "Вопросы по походу? Просто напишите нам здесь, и мы ответим."
@@ -207,6 +209,7 @@ STRINGS: dict[str, dict[Language, str]] = {
             "<b>Men nima qila olaman</b>\n\n"
             "/tours — ochiq yurishlar\n"
             "/mytours — sizning yozuvlaringiz\n"
+            "/receipt — to‘lov chekini yuborish\n"
             "/language — tilni o‘zgartirish\n"
             "/help — shu xabar\n\n"
             "Yurish haqida savolingiz bormi? Shu yerga yozing, javob beramiz."
@@ -291,6 +294,114 @@ STRINGS: dict[str, dict[Language, str]] = {
     "pay_unpaid": {Language.en: "❌ Not paid yet", Language.ru: "❌ Ещё не оплачено", Language.uz: "❌ Hali to‘lanmagan"},
     "pay_deposit": {Language.en: "🟡 Deposit received", Language.ru: "🟡 Получен задаток", Language.uz: "🟡 Oldindan to‘lov olindi"},
     "pay_paid": {Language.en: "✅ Paid", Language.ru: "✅ Оплачено", Language.uz: "✅ To‘langan"},
+    # --- persistent reply keyboard ----------------------------------------
+    "menu_tours": {
+        Language.en: "🏔 Tours",
+        Language.ru: "🏔 Походы",
+        Language.uz: "🏔 Yurishlar",
+    },
+    "menu_my_tours": {
+        Language.en: "🎒 My bookings",
+        Language.ru: "🎒 Мои записи",
+        Language.uz: "🎒 Yozuvlarim",
+    },
+    "menu_receipt": {
+        Language.en: "🧾 Send receipt",
+        Language.ru: "🧾 Отправить чек",
+        Language.uz: "🧾 Chek yuborish",
+    },
+    "menu_language": {
+        Language.en: "🌐 Language",
+        Language.ru: "🌐 Язык",
+        Language.uz: "🌐 Til",
+    },
+    "menu_help": {
+        Language.en: "❓ Help",
+        Language.ru: "❓ Помощь",
+        Language.uz: "❓ Yordam",
+    },
+    "menu_ready": {
+        Language.en: "Use the buttons below any time 👇",
+        Language.ru: "Пользуйтесь кнопками ниже в любой момент 👇",
+        Language.uz: "Pastdagi tugmalardan istalgan vaqtda foydalaning 👇",
+    },
+    # --- receipts ----------------------------------------------------------
+    "receipt_which_booking": {
+        Language.en: "Which trek is this payment for?",
+        Language.ru: "За какой поход этот платёж?",
+        Language.uz: "Bu to‘lov qaysi yurish uchun?",
+    },
+    "receipt_send_photo": {
+        Language.en: (
+            "Send a photo of your payment receipt 📸\n\n"
+            "Just attach the screenshot or photo here and we'll check it."
+        ),
+        Language.ru: (
+            "Отправьте фото чека об оплате 📸\n\n"
+            "Просто прикрепите скриншот или фото сюда, и мы проверим."
+        ),
+        Language.uz: (
+            "To‘lov chekining rasmini yuboring 📸\n\n"
+            "Skrinshot yoki rasmni shu yerga biriktiring, biz tekshiramiz."
+        ),
+    },
+    "receipt_nothing_to_pay": {
+        Language.en: "You have no unpaid bookings. Tap /tours to register for a trek first.",
+        Language.ru: "У вас нет неоплаченных записей. Нажмите /tours, чтобы записаться на поход.",
+        Language.uz: "To‘lanmagan yozuvlaringiz yo‘q. Avval /tours orqali yurishga yoziling.",
+    },
+    "receipt_received": {
+        Language.en: (
+            "Got your receipt for <b>{tour}</b> ✅\n\n"
+            "We'll check it and confirm shortly. You'll get a message here either way."
+        ),
+        Language.ru: (
+            "Чек за <b>{tour}</b> получен ✅\n\n"
+            "Мы проверим его и скоро подтвердим. В любом случае напишем вам сюда."
+        ),
+        Language.uz: (
+            "<b>{tour}</b> uchun chek qabul qilindi ✅\n\n"
+            "Tekshirib, tez orada tasdiqlaymiz. Har holda shu yerga xabar beramiz."
+        ),
+    },
+    "receipt_photo_only": {
+        Language.en: "Please send the receipt as a photo 📸",
+        Language.ru: "Пожалуйста, отправьте чек фотографией 📸",
+        Language.uz: "Iltimos, chekni rasm sifatida yuboring 📸",
+    },
+    "receipt_approved": {
+        Language.en: (
+            "✅ Your payment for <b>{tour}</b> is confirmed. Your spot is secured — "
+            "see you on the trail!"
+        ),
+        Language.ru: (
+            "✅ Ваша оплата за <b>{tour}</b> подтверждена. Место закреплено — "
+            "увидимся на маршруте!"
+        ),
+        Language.uz: (
+            "✅ <b>{tour}</b> uchun to‘lovingiz tasdiqlandi. Joyingiz kafolatlangan — "
+            "yo‘lda ko‘rishguncha!"
+        ),
+    },
+    "receipt_rejected": {
+        Language.en: (
+            "❌ We could not confirm your payment for <b>{tour}</b>.\n\n"
+            "Please check the amount and send the receipt again, or message us here."
+        ),
+        Language.ru: (
+            "❌ Не удалось подтвердить вашу оплату за <b>{tour}</b>.\n\n"
+            "Проверьте сумму и отправьте чек ещё раз или напишите нам здесь."
+        ),
+        Language.uz: (
+            "❌ <b>{tour}</b> uchun to‘lovingizni tasdiqlay olmadik.\n\n"
+            "Summani tekshirib, chekni qayta yuboring yoki bu yerga yozing."
+        ),
+    },
+    "receipt_deposit_ok": {
+        Language.en: "🟡 Deposit received for <b>{tour}</b>. The balance is due before we set off.",
+        Language.ru: "🟡 Задаток за <b>{tour}</b> получен. Остаток — до выезда.",
+        Language.uz: "🟡 <b>{tour}</b> uchun oldindan to‘lov olindi. Qolgani jo‘nashdan oldin.",
+    },
     # --- announcements -----------------------------------------------------
     "announce_title": {
         Language.en: "📣 <b>New trek open for registration!</b>",
@@ -310,18 +421,21 @@ COMMAND_MENU: dict[Language, list[tuple[str, str]]] = {
     Language.en: [
         ("tours", "Browse open treks"),
         ("mytours", "Your registrations"),
+        ("receipt", "Send a payment receipt"),
         ("language", "Change language"),
         ("help", "How this bot works"),
     ],
     Language.ru: [
         ("tours", "Открытые походы"),
         ("mytours", "Ваши записи"),
+        ("receipt", "Отправить чек об оплате"),
         ("language", "Сменить язык"),
         ("help", "Как работает бот"),
     ],
     Language.uz: [
         ("tours", "Ochiq yurishlar"),
         ("mytours", "Sizning yozuvlaringiz"),
+        ("receipt", "To‘lov chekini yuborish"),
         ("language", "Tilni o‘zgartirish"),
         ("help", "Bot qanday ishlaydi"),
     ],

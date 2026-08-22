@@ -16,6 +16,60 @@ TOUR = "tour"
 REGISTER = "reg"
 BACK = "back"
 LANG = "lang"
+RECEIPT_FOR = "rcpt"
+APPROVE = "ok"
+REJECT = "no"
+DEPOSIT = "dep"
+
+
+def main_menu(lang: Language) -> ReplyKeyboardMarkup:
+    """The persistent keyboard. It sits under the input box so booking a trek is
+    always one tap away, with no command to remember."""
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [
+                KeyboardButton(text=t("menu_tours", lang)),
+                KeyboardButton(text=t("menu_my_tours", lang)),
+            ],
+            [
+                KeyboardButton(text=t("menu_receipt", lang)),
+                KeyboardButton(text=t("menu_language", lang)),
+                KeyboardButton(text=t("menu_help", lang)),
+            ],
+        ],
+        resize_keyboard=True,
+        is_persistent=True,
+    )
+
+
+def menu_labels() -> dict[str, str]:
+    """Every menu label in every language -> the action it maps to. Lets the
+    handler match a tapped button without knowing the client's language first."""
+    actions = ("menu_tours", "menu_my_tours", "menu_receipt", "menu_language", "menu_help")
+    return {t(key, lang): key for key in actions for lang in LANGS}
+
+
+def receipt_booking_picker(rows: list[tuple[int, str]], lang: Language) -> InlineKeyboardMarkup:
+    """rows: (booking_id, label) for each unpaid booking."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text=label, callback_data=f"{RECEIPT_FOR}:{booking_id}")]
+            for booking_id, label in rows
+        ]
+    )
+
+
+def receipt_review(receipt_id: int) -> InlineKeyboardMarkup:
+    """Admin-only, sent with the receipt photo. English: it is for the owner."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="✅ Paid in full", callback_data=f"{APPROVE}:{receipt_id}"),
+                InlineKeyboardButton(text="🟡 Deposit", callback_data=f"{DEPOSIT}:{receipt_id}"),
+            ],
+            [InlineKeyboardButton(text="❌ Reject", callback_data=f"{REJECT}:{receipt_id}")],
+        ]
+    )
 
 
 def language_picker() -> InlineKeyboardMarkup:

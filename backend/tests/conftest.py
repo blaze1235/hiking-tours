@@ -21,6 +21,7 @@ os.environ["DATABASE_URL"] = TEST_URL
 os.environ["ADMIN_JWT_SECRET"] = "test-secret"
 os.environ["BOT_TOKEN"] = ""
 os.environ["BOT_USERNAME"] = "TestBot"
+os.environ["ADMIN_TELEGRAM_IDS"] = "77001,77002"
 os.environ["PUBLIC_URL"] = ""
 
 
@@ -76,8 +77,9 @@ async def clean_tables():
     async with SessionLocal() as session:
         await session.execute(
             text(
-                "TRUNCATE bookings, interactions, broadcasts, clients, tours, "
-                "meeting_points, tracking_links, admin_users RESTART IDENTITY CASCADE"
+                "TRUNCATE payment_receipts, tour_images, bookings, interactions, "
+                "broadcasts, clients, tours, meeting_points, tracking_links, "
+                "admin_users RESTART IDENTITY CASCADE"
             )
         )
         await session.commit()

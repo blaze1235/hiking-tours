@@ -1,6 +1,6 @@
 """Tour CRUD, roster management and announcements."""
-from fastapi import APIRouter, HTTPException, Query, status
-from sqlalchemy import select
+from fastapi import APIRouter, File, HTTPException, Query, Response, UploadFile, status
+from sqlalchemy import func, select
 
 from app.bot import broadcast as broadcast_service
 from app.bot import texts
@@ -14,6 +14,7 @@ from app.models import (
     Language,
     MeetingPoint,
     Tour,
+    TourImage,
     TourStatus,
 )
 from app.schemas import (
@@ -23,9 +24,11 @@ from app.schemas import (
     BroadcastResultOut,
     RosterEntry,
     TourIn,
+    TourImageOut,
     TourOut,
     TourUpdate,
 )
+from app.config import settings
 from app.services import clients as client_service
 from app.services import tours as tour_service
 
@@ -241,3 +244,90 @@ async def announce(
     )
 
 
+# --- photos ----------------------------------------------------------------
+ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
+
+
+def _image_out(image: TourImage) -> TourImageOut:
+    return TourImageOut.model_validate(image).model_copy(
+        update={"url": f"/api/tours/{image.tour_id}/images/{image.id}"}
+    )
+
+
+@router.get("/{tour_id}/images", response_model=list[TourImageOut])
+async def list_images(tour_id: int, session: SessionDep, admin: AdminDep) -> list[TourImageOut]:
+    images = await session.scalars(
+        select(TourImage)
+        .where(TourImage.tour_id == tour_id)
+        .order_by(TourImage.sort_order, TourImage.id)
+    )
+    return [_image_out(image) for image in images.all()]
+
+
+@router.get("/{tour_id}/images/{image_id}")
+async def get_image(
+    tour_id: int, image_id: int, session: SessionDep, admin: AdminDep
+) -> Response:
+    image = await session.get(TourImage, image_id)
+    if image is None or image.tour_id != tour_id:
+        raise HTTPException(status_code=404, detail="Image not found")
+    return Response(
+        content=image.data,
+        media_type=image.content_type,
+        headers={"Cache-Control": "private, max-age=86400"},
+    )
+
+
+@router.post("/{tour_id}/images", response_model=TourImageOut, status_code=status.HTTP_201_CREATED)
+async def upload_image(
+    tour_id: int, session: SessionDep, admin: AdminDep, file: UploadFile = File(...)
+) -> TourImageOut:
+    await _load(session, tour_id)
+
+    if file.content_type not in ALLOWED_IMAGE_TYPES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Use a JPEG, PNG or WebP image (got {file.content_type or 'unknown'})",
+        )
+
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=422, detail="That file is empty")
+    if len(data) > settings.MAX_IMAGE_BYTES:
+        limit_mb = settings.MAX_IMAGE_BYTES / 1024 / 1024
+        raise HTTPException(status_code=413, detail=f"Images must be under {limit_mb:.0f} MB")
+
+    count = await session.scalar(
+        select(func.count(TourImage.id)).where(TourImage.tour_id == tour_id)
+    )
+    if (count or 0) >= settings.MAX_IMAGES_PER_TOUR:
+        raise HTTPException(
+            status_code=409,
+            detail=f"A tour can hold {settings.MAX_IMAGES_PER_TOUR} photos. Delete one first.",
+        )
+
+    highest = await session.scalar(
+        select(func.max(TourImage.sort_order)).where(TourImage.tour_id == tour_id)
+    )
+    image = TourImage(
+        tour_id=tour_id,
+        data=data,
+        content_type=file.content_type,
+        filename=(file.filename or "photo")[:255],
+        byte_size=len(data),
+        sort_order=(highest or 0) + 1,
+    )
+    session.add(image)
+    await session.commit()
+    return _image_out(image)
+
+
+@router.delete("/{tour_id}/images/{image_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_image(
+    tour_id: int, image_id: int, session: SessionDep, admin: AdminDep
+) -> None:
+    image = await session.get(TourImage, image_id)
+    if image is None or image.tour_id != tour_id:
+        raise HTTPException(status_code=404, detail="Image not found")
+    await session.delete(image)
+    await session.commit()

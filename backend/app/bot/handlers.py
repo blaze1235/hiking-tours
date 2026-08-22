@@ -16,16 +16,21 @@ from app.bot import keyboards as kb
 from app.bot import texts
 from app.bot.i18n import DEFAULT, TELEGRAM_CODE_MAP, t
 from app.db import SessionLocal
+from app.config import settings
 from app.models import (
     Booking,
     Client,
     ClientStatus,
     InteractionType,
     Language,
+    PaymentReceipt,
+    PaymentStatus,
+    ReceiptStatus,
     Tour,
     TourStatus,
 )
 from app.services import clients as client_service
+from app.services import receipts as receipt_service
 from app.services import tours as tour_service
 
 log = logging.getLogger(__name__)
@@ -38,6 +43,16 @@ class Onboarding(StatesGroup):
     language = State()
     name = State()
     phone = State()
+
+
+class Receipt(StatesGroup):
+    """Waiting for the photo after the client picked which booking it pays."""
+
+    photo = State()
+
+
+def is_admin(telegram_id: int) -> bool:
+    return telegram_id in settings.admin_telegram_ids
 
 
 def clean_source(payload: str | None) -> str:
@@ -62,7 +77,7 @@ async def _lang(session: AsyncSession, telegram_id: int) -> Language:
 async def _show_tours(message: Message, session: AsyncSession, lang: Language) -> None:
     rows = await tour_service.list_bookable_tours(session)
     if not rows:
-        await message.answer(t("no_tours", lang))
+        await message.answer(t("no_tours", lang), reply_markup=kb.main_menu(lang))
         return
     await message.answer(t("pick_a_trek", lang), reply_markup=kb.tour_list(rows, lang))
 
@@ -106,7 +121,9 @@ async def cmd_start(message: Message, command: CommandObject, state: FSMContext)
             await _start_onboarding(message, state, lang)
             return
 
-        await message.answer(t("welcome_back", lang, name=client.full_name))
+        await message.answer(
+            t("welcome_back", lang, name=client.full_name), reply_markup=kb.main_menu(lang)
+        )
         await _show_tours(message, session, lang)
 
 
@@ -147,6 +164,7 @@ async def set_language(callback: CallbackQuery, state: FSMContext) -> None:
         if needs_onboarding:
             await _start_onboarding(callback.message, state, lang)
         else:
+            await callback.message.answer(t("menu_ready", lang), reply_markup=kb.main_menu(lang))
             await _show_tours(callback.message, session, lang)
 
 
@@ -197,7 +215,7 @@ async def onboarding_phone(message: Message, state: FSMContext) -> None:
         await session.commit()
 
         await message.answer(
-            t("registered", lang, name=client.full_name), reply_markup=kb.remove()
+            t("registered", lang, name=client.full_name), reply_markup=kb.main_menu(lang)
         )
         await _show_tours(message, session, lang)
 
@@ -255,6 +273,7 @@ async def show_tour(callback: CallbackQuery) -> None:
                 )
             await session.commit()
 
+    await _send_tour_photos(callback.message, tour_id)
     await callback.message.answer(
         texts.tour_card(tour, left, lang),
         reply_markup=kb.tour_detail(tour.id, lang) if left > 0 else None,
@@ -339,7 +358,7 @@ async def register(callback: CallbackQuery, state: FSMContext) -> None:
 
         confirmation = texts.booking_confirmation(tour, lang)
 
-    await callback.message.answer(confirmation)
+    await callback.message.answer(confirmation, reply_markup=kb.main_menu(lang))
     await callback.answer(t("registered_toast", lang))
 
 
@@ -378,7 +397,309 @@ async def cmd_mytours(message: Message) -> None:
 async def cmd_help(message: Message) -> None:
     async with SessionLocal() as session:
         lang = await _lang(session, message.from_user.id)
-    await message.answer(t("help", lang))
+    await message.answer(t("help", lang), reply_markup=kb.main_menu(lang))
+
+
+# --- tour photos -----------------------------------------------------------
+async def _send_tour_photos(message: Message, tour_id: int) -> None:
+    """Send a tour's photos ahead of its card.
+
+    First send uploads the bytes and caches Telegram's file_id; later sends
+    reuse the handle, which is far faster and costs no bandwidth.
+    """
+    from aiogram.types import BufferedInputFile, InputMediaPhoto
+
+    from app.models import TourImage
+
+    async with SessionLocal() as session:
+        images = list(
+            await session.scalars(
+                select(TourImage)
+                .where(TourImage.tour_id == tour_id)
+                .order_by(TourImage.sort_order, TourImage.id)
+            )
+        )
+        if not images:
+            return
+
+        media, fresh = [], []
+        for image in images[:10]:  # Telegram albums cap at 10
+            if image.telegram_file_id:
+                media.append(InputMediaPhoto(media=image.telegram_file_id))
+            else:
+                file = BufferedInputFile(image.data, filename=image.filename or "photo.jpg")
+                media.append(InputMediaPhoto(media=file))
+                fresh.append(image)
+
+        try:
+            sent = await message.answer_media_group(media)
+        except Exception as exc:  # noqa: BLE001 - photos are a nice-to-have
+            log.warning("Could not send photos for tour %s: %s", tour_id, exc)
+            return
+
+        # Cache the file_ids Telegram handed back for the ones we just uploaded.
+        uploaded = [m for m in sent if m.photo]
+        if fresh and len(uploaded) == len(media):
+            by_index = {id(image): i for i, image in enumerate(images[:10])}
+            for image in fresh:
+                index = by_index[id(image)]
+                image.telegram_file_id = uploaded[index].photo[-1].file_id
+            await session.commit()
+
+
+# --- persistent menu -------------------------------------------------------
+@router.message(F.text.in_(set(kb.menu_labels())))
+async def menu_button(message: Message, state: FSMContext) -> None:
+    """Route a tapped keyboard button, whatever language its label is in."""
+    action = kb.menu_labels()[message.text]
+    if action == "menu_tours":
+        await cmd_tours(message)
+    elif action == "menu_my_tours":
+        await cmd_mytours(message)
+    elif action == "menu_receipt":
+        await start_receipt(message, state)
+    elif action == "menu_language":
+        await cmd_language(message)
+    else:
+        await cmd_help(message)
+
+
+# --- receipts: the client side ---------------------------------------------
+@router.message(Command("receipt"))
+async def cmd_receipt(message: Message, state: FSMContext) -> None:
+    await start_receipt(message, state)
+
+
+async def start_receipt(message: Message, state: FSMContext) -> None:
+    async with SessionLocal() as session:
+        client = await client_service.get_by_telegram_id(session, message.from_user.id)
+        if client is None:
+            await message.answer(t("no_bookings", DEFAULT))
+            return
+        lang = client.language
+        pending = await receipt_service.unpaid_bookings(session, client.id)
+
+    if not pending:
+        await message.answer(t("receipt_nothing_to_pay", lang), reply_markup=kb.main_menu(lang))
+        return
+
+    if len(pending) == 1:
+        booking, tour = pending[0]
+        await state.set_state(Receipt.photo)
+        await state.update_data(booking_id=booking.id)
+        await message.answer(t("receipt_send_photo", lang))
+        return
+
+    rows = [
+        (booking.id, f"{tour.name} · {texts.short_date(tour.start_date, lang)}")
+        for booking, tour in pending
+    ]
+    await message.answer(
+        t("receipt_which_booking", lang), reply_markup=kb.receipt_booking_picker(rows, lang)
+    )
+
+
+@router.callback_query(F.data.startswith(f"{kb.RECEIPT_FOR}:"))
+async def receipt_for_booking(callback: CallbackQuery, state: FSMContext) -> None:
+    booking_id = int(callback.data.split(":")[1])
+    async with SessionLocal() as session:
+        client = await client_service.get_by_telegram_id(session, callback.from_user.id)
+        booking = await session.get(Booking, booking_id)
+        # Never let a crafted callback attach a receipt to someone else's booking.
+        if client is None or booking is None or booking.client_id != client.id:
+            await callback.answer()
+            return
+        lang = client.language
+
+    await state.set_state(Receipt.photo)
+    await state.update_data(booking_id=booking_id)
+    await callback.message.answer(t("receipt_send_photo", lang))
+    await callback.answer()
+
+
+@router.message(Receipt.photo, F.photo)
+async def receipt_photo(message: Message, state: FSMContext) -> None:
+    data = await state.get_data()
+    booking_id = data.get("booking_id")
+    await state.clear()
+
+    photo = message.photo[-1]  # largest rendition
+    async with SessionLocal() as session:
+        client = await client_service.get_by_telegram_id(session, message.from_user.id)
+        booking = await session.get(Booking, booking_id) if booking_id else None
+        if client is None or booking is None or booking.client_id != client.id:
+            await message.answer(t("something_wrong", DEFAULT))
+            return
+
+        tour = await session.get(Tour, booking.tour_id)
+        receipt = await receipt_service.record(
+            session,
+            booking,
+            file_id=photo.file_id,
+            unique_id=photo.file_unique_id,
+            caption=message.caption,
+        )
+        lang = client.language
+        receipt_id = receipt.id
+        summary = (
+            f"🧾 <b>New payment receipt</b>\n\n"
+            f"👤 {client.full_name or client.telegram_id}"
+            f"{' @' + client.username if client.username else ''}\n"
+            f"📞 {client.phone or '—'}\n"
+            f"🏔 {tour.name} · {tour.start_date:%d %b %Y}\n"
+            f"💰 Price: {tour.price:,.0f} {tour.currency}"
+        )
+        if message.caption:
+            summary += f"\n💬 {message.caption}"
+        await session.commit()
+
+    await message.answer(
+        t("receipt_received", lang, tour=tour.name), reply_markup=kb.main_menu(lang)
+    )
+    await _notify_admins(photo.file_id, summary, receipt_id)
+
+
+@router.message(Receipt.photo)
+async def receipt_photo_retry(message: Message) -> None:
+    async with SessionLocal() as session:
+        lang = await _lang(session, message.from_user.id)
+    await message.answer(t("receipt_photo_only", lang))
+
+
+async def _notify_admins(file_id: str, caption: str, receipt_id: int) -> None:
+    from app.bot.bot import bot
+
+    admins = settings.admin_telegram_ids
+    if not admins:
+        log.warning("Receipt %s has no admin to review it: ADMIN_TELEGRAM_IDS is empty", receipt_id)
+        return
+    for admin_id in admins:
+        try:
+            await bot.send_photo(
+                admin_id,
+                file_id,
+                caption=caption,
+                reply_markup=kb.receipt_review(receipt_id),
+            )
+        except Exception as exc:  # noqa: BLE001 - one unreachable admin is not fatal
+            log.warning("Could not notify admin %s: %s", admin_id, exc)
+
+
+# --- receipts: the admin side ----------------------------------------------
+@router.message(Command("myid"))
+async def cmd_myid(message: Message) -> None:
+    """So the owner can find the id to put in ADMIN_TELEGRAM_IDS."""
+    await message.answer(
+        f"Your Telegram ID is <code>{message.from_user.id}</code>\n\n"
+        + (
+            "You are an admin — receipts will be sent here for review."
+            if is_admin(message.from_user.id)
+            else "Add it to ADMIN_TELEGRAM_IDS to review payments here."
+        )
+    )
+
+
+@router.message(Command("pending"))
+async def cmd_pending(message: Message) -> None:
+    """Admin: list receipts still waiting on a decision."""
+    if not is_admin(message.from_user.id):
+        return
+    async with SessionLocal() as session:
+        rows = (
+            await session.execute(
+                select(PaymentReceipt, Client, Tour)
+                .join(Client, Client.id == PaymentReceipt.client_id)
+                .join(Booking, Booking.id == PaymentReceipt.booking_id)
+                .join(Tour, Tour.id == Booking.tour_id)
+                .where(PaymentReceipt.status == ReceiptStatus.pending)
+                .order_by(PaymentReceipt.created_at)
+            )
+        ).all()
+
+    if not rows:
+        await message.answer("No receipts waiting. ✅")
+        return
+
+    from app.bot.bot import bot
+
+    await message.answer(f"{len(rows)} receipt(s) waiting:")
+    for receipt, client, tour in rows:
+        caption = (
+            f"🧾 #{receipt.id} · {client.full_name or client.telegram_id}\n"
+            f"🏔 {tour.name} · {tour.start_date:%d %b %Y}\n"
+            f"💰 {tour.price:,.0f} {tour.currency}"
+        )
+        try:
+            await bot.send_photo(
+                message.from_user.id,
+                receipt.telegram_file_id,
+                caption=caption,
+                reply_markup=kb.receipt_review(receipt.id),
+            )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Could not resend receipt %s: %s", receipt.id, exc)
+
+
+@router.callback_query(F.data.regexp(rf"^({kb.APPROVE}|{kb.DEPOSIT}|{kb.REJECT}):\d+$"))
+async def review_receipt(callback: CallbackQuery) -> None:
+    if not is_admin(callback.from_user.id):
+        await callback.answer("Not authorised.", show_alert=True)
+        return
+
+    action, raw_id = callback.data.split(":")
+    receipt_id = int(raw_id)
+
+    async with SessionLocal() as session:
+        receipt = await session.get(PaymentReceipt, receipt_id)
+        if receipt is None:
+            await callback.answer("That receipt is gone.", show_alert=True)
+            return
+        if receipt.status is not ReceiptStatus.pending:
+            await callback.answer(f"Already {receipt.status.value}.", show_alert=True)
+            return
+
+        if action == kb.REJECT:
+            status, amount = ReceiptStatus.rejected, None
+        elif action == kb.DEPOSIT:
+            booking = await session.get(Booking, receipt.booking_id)
+            tour = await session.get(Tour, booking.tour_id)
+            # A deposit is whatever is already on the booking, or half the price
+            # as a sane default the admin can correct in the dashboard.
+            status = ReceiptStatus.approved
+            amount = booking.amount_paid or (tour.price / 2)
+        else:
+            status, amount = ReceiptStatus.approved, None
+
+        booking, tour, client = await receipt_service.decide(
+            session,
+            receipt,
+            status=status,
+            reviewed_by=f"telegram:{callback.from_user.id}",
+            amount=amount,
+        )
+        message_to_client = receipt_service.client_message(booking, tour, client, status)
+        client_telegram_id = client.telegram_id
+        verdict = (
+            "❌ Rejected"
+            if status is ReceiptStatus.rejected
+            else f"✅ {booking.payment_status.value.title()} · {booking.amount_paid:,.0f} {tour.currency}"
+        )
+        await session.commit()
+
+    from app.bot.bot import bot
+
+    try:
+        await bot.send_message(client_telegram_id, message_to_client)
+    except Exception as exc:  # noqa: BLE001 - client may have blocked the bot
+        log.warning("Could not notify client %s: %s", client_telegram_id, exc)
+
+    try:
+        await callback.message.edit_caption(
+            caption=f"{callback.message.caption or ''}\n\n<b>{verdict}</b>", reply_markup=None
+        )
+    except Exception:  # noqa: BLE001 - caption edit is cosmetic
+        pass
+    await callback.answer(verdict)
 
 
 # --- catch-all: keep the CRM history complete ------------------------------

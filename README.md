@@ -26,10 +26,12 @@ hiking-tours/
 ## What it does
 
 **Bot** — `/start` captures a deep-link source label, collects name and phone
-(via Telegram's contact-share button), lists open tours with live spot counts,
-shows full tour details, and registers clients with payment instructions.
-`/tours`, `/mytours`, `/help`. Capacity is re-checked at the moment of writing,
-so a tour that fills up mid-flow can't be overbooked.
+(via Telegram's contact-share button), lists open tours with live spot counts and
+photos, shows full tour details, and registers clients with payment instructions.
+A persistent keyboard sits under the input box, so booking is always one tap away
+with no command to remember. Clients send a photo of their payment receipt and
+you approve it — in Telegram or in the dashboard. Capacity is re-checked at the
+moment of writing, so a tour that fills up mid-flow can't be overbooked.
 
 **Dashboard** — KPIs and a prominent leads-by-source view, tour CRUD with
 per-tour rosters and payment marking, a searchable CRM with full interaction
@@ -108,6 +110,7 @@ railway run python -m scripts.create_admin
    | `BOT_USERNAME` | your bot's username, no `@` |
    | `ADMIN_JWT_SECRET` | `openssl rand -hex 32` |
    | `WEBHOOK_SECRET` | `openssl rand -hex 16` |
+   | `ADMIN_TELEGRAM_IDS` | your Telegram ID — send `/myid` to the bot |
    | `PUBLIC_URL` | see step 6 |
 
 5. Deploy. The Dockerfile builds the dashboard, installs the backend, runs
@@ -165,6 +168,40 @@ A point that a tour depends on cannot be deleted — deleting it would strip tha
 tour's meeting point and quietly change what registered clients were told.
 Deactivate it instead: it disappears from the picker but existing tours keep it.
 
+## Payment receipts
+
+A client taps **🧾 Send receipt** (or `/receipt`), picks which trek the payment
+is for if they have more than one unpaid, and sends a photo. Every admin listed
+in `ADMIN_TELEGRAM_IDS` gets the photo in Telegram with three buttons: **Paid in
+full**, **Deposit**, **Reject**.
+
+The same receipt appears under **Receipts** in the dashboard, with the same three
+actions. Both surfaces call one function, so they cannot disagree about whether a
+booking is paid. Whichever way you decide, the client is told in their language,
+the booking's payment status updates, and the decision is logged on their
+timeline with who made it.
+
+Telegram stores the photo; the database stores the `file_id`. The dashboard
+streams it back through the bot token, so nothing is duplicated.
+
+### Making yourself an admin in the bot
+
+1. Message the bot `/myid` — it replies with your Telegram user ID.
+2. Set `ADMIN_TELEGRAM_IDS` to that number on Railway (comma-separate several).
+3. Redeploy. Send `/myid` again and it should confirm you are an admin.
+
+`/pending` re-sends every receipt still awaiting a decision, in case one scrolled
+past.
+
+## Tour photos
+
+Upload photos on the tour page — JPEG, PNG or WebP, up to 5 MB each, 8 per tour.
+Clients see them as an album just before the tour details.
+
+Bytes live in Postgres, so there is no object store to configure. The first time
+the bot sends a photo it uploads the bytes and caches Telegram's `file_id`; every
+later send reuses that handle instead of re-uploading.
+
 ## Broadcasts
 
 Nothing ever sends without a confirm click. Creating a tour with status `open`
@@ -204,9 +241,11 @@ It expects a local Postgres on `localhost:5432` with permission to create a
 
 Coverage: auth, tour CRUD and filtering, meeting points, rosters and payment,
 the CRM, tracking links and attribution maths, dashboard KPIs, broadcast
-segments, and the full bot conversation — language selection, onboarding,
-registration, duplicate and full-tour handling, and a concurrent race for the
-last spot.
+segments, tour photo upload limits and scoping, the receipt flow end to end
+(including that a bot approval shows up in the dashboard and that one client
+cannot attach a receipt to another's booking), and the full bot conversation —
+language selection, onboarding, registration, duplicate and full-tour handling,
+and a concurrent race for the last spot.
 
 ## Migrations
 
