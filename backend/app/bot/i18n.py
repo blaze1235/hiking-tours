@@ -502,6 +502,40 @@ STRINGS: dict[str, dict[Language, str]] = {
             "uni jamoaga uzatdik."
         ),
     },
+    # --- the 50/50 payment rule --------------------------------------------
+    "payment_split": {
+        Language.en: (
+            "Pay <b>{deposit}</b> now to secure your spot ({percent}%), and the "
+            "remaining <b>{balance}</b> before we set off."
+        ),
+        Language.ru: (
+            "Оплатите <b>{deposit}</b> сейчас, чтобы забронировать место ({percent}%), "
+            "а оставшиеся <b>{balance}</b> — до выезда."
+        ),
+        Language.uz: (
+            "Joyni band qilish uchun hozir <b>{deposit}</b> to‘lang ({percent}%), "
+            "qolgan <b>{balance}</b> esa jo‘nashdan oldin."
+        ),
+    },
+    "balance_remaining": {
+        Language.en: "Still to pay: <b>{amount}</b>",
+        Language.ru: "Осталось оплатить: <b>{amount}</b>",
+        Language.uz: "To‘lanishi kerak: <b>{amount}</b>",
+    },
+    "deposit_received_balance": {
+        Language.en: (
+            "🟡 Deposit received for <b>{tour}</b> — thank you!\n\n"
+            "Still to pay before we set off: <b>{balance}</b>"
+        ),
+        Language.ru: (
+            "🟡 Задаток за <b>{tour}</b> получен — спасибо!\n\n"
+            "Осталось оплатить до выезда: <b>{balance}</b>"
+        ),
+        Language.uz: (
+            "🟡 <b>{tour}</b> uchun oldindan to‘lov olindi — rahmat!\n\n"
+            "Jo‘nashdan oldin to‘lanishi kerak: <b>{balance}</b>"
+        ),
+    },
     # --- announcements -----------------------------------------------------
     "announce_title": {
         Language.en: "📣 <b>New trek open for registration!</b>",

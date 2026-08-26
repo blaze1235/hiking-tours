@@ -5,6 +5,7 @@ from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models import (
+    AdminRole,
     BroadcastSegment,
     ClientStatus,
     Difficulty,
@@ -45,6 +46,7 @@ class TourIn(BaseModel):
     currency: str = "UZS"
     difficulty: Difficulty = Difficulty.moderate
     status: TourStatus = TourStatus.draft
+    destination_id: int | None = None
     meeting_point_id: int | None = None
     meeting_point: str | None = None
     what_to_bring: str | None = None
@@ -60,6 +62,7 @@ class TourUpdate(BaseModel):
     currency: str | None = None
     difficulty: Difficulty | None = None
     status: TourStatus | None = None
+    destination_id: int | None = None
     meeting_point_id: int | None = None
     meeting_point: str | None = None
     what_to_bring: str | None = None
@@ -76,6 +79,8 @@ class TourOut(ORM):
     currency: str
     difficulty: Difficulty
     status: TourStatus
+    destination_id: int | None
+    destination_name: str | None = None
     meeting_point_id: int | None
     meeting_point: str | None
     what_to_bring: str | None
@@ -95,6 +100,10 @@ class RosterEntry(BaseModel):
     payment_status: PaymentStatus
     amount_paid: Decimal
     registered_at: datetime
+    price_due: Decimal = Decimal(0)
+    deposit_due: Decimal = Decimal(0)
+    balance_due: Decimal = Decimal(0)
+    discount_percent: Decimal = Decimal(0)
 
 
 class BookingUpdate(BaseModel):
@@ -144,6 +153,7 @@ class ClientBookingOut(BaseModel):
     price: Decimal = Decimal(0)
     discount_percent: Decimal = Decimal(0)
     price_due: Decimal = Decimal(0)
+    balance_due: Decimal = Decimal(0)
     tour_status: TourStatus | None = None
 
 
@@ -339,10 +349,13 @@ class ReceiptDecision(BaseModel):
 # --- settings --------------------------------------------------------------
 class SettingsOut(BaseModel):
     referral_discount_percent: Decimal
+    deposit_percent: Decimal
 
 
 class SettingsUpdate(BaseModel):
-    referral_discount_percent: Decimal = Field(ge=0, le=100)
+    referral_discount_percent: Decimal | None = Field(default=None, ge=0, le=100)
+    # 1% would be a token deposit; 100% means pay in full to book.
+    deposit_percent: Decimal | None = Field(default=None, ge=1, le=100)
 
 
 # --- finance ---------------------------------------------------------------
@@ -474,3 +487,80 @@ class ClientStats(BaseModel):
     avg_order: Decimal
 
 ClientDetailOut.model_rebuild()
+
+
+# --- administrators --------------------------------------------------------
+class AdminIn(BaseModel):
+    email: str = Field(min_length=3, max_length=200)
+    password: str = Field(min_length=8, max_length=200)
+    full_name: str | None = Field(default=None, max_length=200)
+    role: AdminRole = AdminRole.staff
+
+
+class AdminUpdate(BaseModel):
+    full_name: str | None = Field(default=None, max_length=200)
+    role: AdminRole | None = None
+    is_active: bool | None = None
+
+
+class AdminPasswordReset(BaseModel):
+    password: str = Field(min_length=8, max_length=200)
+
+
+class AdminOut(ORM):
+    id: int
+    email: str
+    full_name: str | None
+    role: AdminRole
+    is_active: bool
+    last_login_at: datetime | None
+    created_at: datetime
+
+
+# --- destinations ----------------------------------------------------------
+class DestinationIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    region: str | None = Field(default=None, max_length=200)
+    summary: str | None = None
+    route_description: str | None = None
+    what_to_bring: str | None = None
+    difficulty: Difficulty = Difficulty.moderate
+    duration_days: int = Field(default=1, ge=1, le=60)
+    default_price: Decimal | None = Field(default=None, ge=0)
+    default_capacity: int | None = Field(default=None, ge=0)
+    meeting_point_id: int | None = None
+    notes: str | None = None
+    is_active: bool = True
+
+
+class DestinationUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    region: str | None = Field(default=None, max_length=200)
+    summary: str | None = None
+    route_description: str | None = None
+    what_to_bring: str | None = None
+    difficulty: Difficulty | None = None
+    duration_days: int | None = Field(default=None, ge=1, le=60)
+    default_price: Decimal | None = Field(default=None, ge=0)
+    default_capacity: int | None = Field(default=None, ge=0)
+    meeting_point_id: int | None = None
+    notes: str | None = None
+    is_active: bool | None = None
+
+
+class DestinationOut(ORM):
+    id: int
+    name: str
+    region: str | None
+    summary: str | None
+    route_description: str | None
+    what_to_bring: str | None
+    difficulty: Difficulty
+    duration_days: int
+    default_price: Decimal | None
+    default_capacity: int | None
+    meeting_point_id: int | None
+    notes: str | None
+    is_active: bool
+    created_at: datetime
+    tours_count: int = 0

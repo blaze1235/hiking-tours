@@ -82,7 +82,7 @@ async def clean_tables():
                 # service falls back to its documented default.
                 "TRUNCATE transactions, referral_rewards, payment_receipts, "
                 "tour_images, bookings, interactions, broadcasts, clients, tours, "
-                "meeting_points, tracking_links, settings, admin_users "
+                "meeting_points, destinations, tracking_links, settings, admin_users "
                 "RESTART IDENTITY CASCADE"
             )
         )
@@ -109,7 +109,15 @@ async def admin_token(client):
     from app.security import hash_password
 
     async with SessionLocal() as session:
-        session.add(AdminUser(email="admin@test.local", password_hash=hash_password("secret123")))
+        from app.models import AdminRole
+
+        session.add(
+            AdminUser(
+                email="admin@test.local",
+                password_hash=hash_password("secret123"),
+                role=AdminRole.owner,
+            )
+        )
         await session.commit()
 
     response = await client.post(

@@ -7,6 +7,7 @@ export type Language = 'en' | 'ru' | 'uz'
 export type ReceiptStatus = 'pending' | 'approved' | 'rejected'
 export type RewardStatus = 'pending' | 'earned' | 'used' | 'void'
 export type TransactionType = 'income' | 'expense'
+export type AdminRole = 'owner' | 'staff'
 
 export interface Tour {
   id: number
@@ -19,6 +20,8 @@ export interface Tour {
   currency: string
   difficulty: Difficulty
   status: TourStatus
+  destination_id: number | null
+  destination_name: string | null
   meeting_point_id: number | null
   meeting_point: string | null
   what_to_bring: string | null
@@ -48,6 +51,10 @@ export interface RosterEntry {
   payment_status: PaymentStatus
   amount_paid: string
   registered_at: string
+  price_due: string
+  deposit_due: string
+  balance_due: string
+  discount_percent: string
 }
 
 export interface Client {
@@ -83,6 +90,7 @@ export interface ClientBooking {
   price: string
   discount_percent: string
   price_due: string
+  balance_due: string
   tour_status: TourStatus | null
 }
 
@@ -316,4 +324,33 @@ export interface ReferrerStat {
 
 export interface AppSettings {
   referral_discount_percent: string
+  deposit_percent: string
+}
+
+export interface Administrator {
+  id: number
+  email: string
+  full_name: string | null
+  role: AdminRole
+  is_active: boolean
+  last_login_at: string | null
+  created_at: string
+}
+
+export interface Destination {
+  id: number
+  name: string
+  region: string | null
+  summary: string | null
+  route_description: string | null
+  what_to_bring: string | null
+  difficulty: Difficulty
+  duration_days: number
+  default_price: string | null
+  default_capacity: number | null
+  meeting_point_id: number | null
+  notes: string | null
+  is_active: boolean
+  created_at: string
+  tours_count: number
 }

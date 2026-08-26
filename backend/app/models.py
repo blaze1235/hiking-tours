@@ -80,6 +80,13 @@ class RewardStatus(str, enum.Enum):
     void = "void"         # invitee cancelled or was removed
 
 
+class AdminRole(str, enum.Enum):
+    """owner can manage other administrators; staff can run the day to day."""
+
+    owner = "owner"
+    staff = "staff"
+
+
 class TransactionType(str, enum.Enum):
     income = "income"
     expense = "expense"
@@ -94,6 +101,11 @@ class BroadcastSegment(str, enum.Enum):
 
 def _enum(py_enum, name: str) -> Enum:
     return Enum(py_enum, name=name, values_callable=lambda e: [m.value for m in e])
+
+
+def _money(value) -> Decimal:
+    """Two decimal places everywhere, so the API never mixes "0" and "0.00"."""
+    return Decimal(value or 0).quantize(Decimal("0.01"))
 
 
 class Client(Base):
@@ -161,6 +173,36 @@ class MeetingPoint(Base):
     tours: Mapped[list["Tour"]] = relationship(back_populates="meeting_point_ref")
 
 
+class Destination(Base):
+    """A place you run treks to. Holds the writing you would otherwise retype
+    for every tour: the route, the difficulty, the kit list."""
+
+    __tablename__ = "destinations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), unique=True)
+    region: Mapped[str | None] = mapped_column(String(200))
+    summary: Mapped[str | None] = mapped_column(Text)
+    route_description: Mapped[str | None] = mapped_column(Text)
+    what_to_bring: Mapped[str | None] = mapped_column(Text)
+    difficulty: Mapped[Difficulty] = mapped_column(
+        _enum(Difficulty, "difficulty"), default=Difficulty.moderate
+    )
+    duration_days: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    default_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    default_capacity: Mapped[int | None] = mapped_column(Integer)
+    meeting_point_id: Mapped[int | None] = mapped_column(
+        ForeignKey("meeting_points.id", ondelete="SET NULL")
+    )
+    notes: Mapped[str | None] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    tours: Mapped[list["Tour"]] = relationship(back_populates="destination")
+
+
 class Tour(Base):
     __tablename__ = "tours"
 
@@ -177,6 +219,9 @@ class Tour(Base):
     )
     status: Mapped[TourStatus] = mapped_column(
         _enum(TourStatus, "tour_status"), default=TourStatus.draft, index=True
+    )
+    destination_id: Mapped[int | None] = mapped_column(
+        ForeignKey("destinations.id", ondelete="SET NULL"), index=True
     )
     # Either pick a saved meeting point or type a one-off into `meeting_point`.
     # `resolved_meeting_point` is what the bot actually shows.
@@ -200,6 +245,9 @@ class Tour(Base):
     # selectin, not lazy: the bot reads this outside the loading context, and a
     # lazy load under asyncio raises MissingGreenlet.
     meeting_point_ref: Mapped["MeetingPoint | None"] = relationship(
+        back_populates="tours", lazy="selectin"
+    )
+    destination: Mapped["Destination | None"] = relationship(
         back_populates="tours", lazy="selectin"
     )
 
@@ -231,24 +279,50 @@ class Booking(Base):
     discount_percent: Mapped[Decimal] = mapped_column(
         Numeric(5, 2), default=0, server_default="0"
     )
+    # The list price as it stood when they booked. Stored rather than read from
+    # the tour so that repricing a tour never changes what someone who already
+    # booked owes — and so the money properties never need a lazy load.
+    price_at_booking: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     registered_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
 
     @property
+    def list_price(self) -> Decimal:
+        """The price this booking was made at.
+
+        Falls back to the tour only for rows written before the column existed,
+        and only when the relationship is already loaded — reaching for a lazy
+        load here would raise MissingGreenlet under asyncio.
+        """
+        if self.price_at_booking is not None:
+            return Decimal(self.price_at_booking)
+        from sqlalchemy import inspect as sa_inspect
+
+        if "tour" not in sa_inspect(self).unloaded and self.tour is not None:
+            return Decimal(self.tour.price)
+        return Decimal(0)
+
+    @property
     def price_due(self) -> Decimal:
         """What this client actually owes, after any referral discount."""
-        price = self.tour.price if self.tour is not None else Decimal(0)
+        price = self.list_price
         if not self.discount_percent:
-            return price
-        return (price * (Decimal(100) - self.discount_percent) / Decimal(100)).quantize(
-            Decimal("1")
-        )
+            return _money(price)
+        return _money(price * (Decimal(100) - self.discount_percent) / Decimal(100))
 
     @property
     def discount_amount(self) -> Decimal:
-        price = self.tour.price if self.tour is not None else Decimal(0)
-        return price - self.price_due
+        return _money(self.list_price - self.price_due)
+
+    def deposit_due(self, deposit_percent: Decimal) -> Decimal:
+        """The part that must be paid up front to hold the spot."""
+        return _money(self.price_due * Decimal(deposit_percent) / Decimal(100))
+
+    @property
+    def balance_due(self) -> Decimal:
+        """What is still owed. Never negative, even if someone overpays."""
+        return _money(max(Decimal(0), self.price_due - (self.amount_paid or Decimal(0))))
 
     client: Mapped[Client] = relationship(back_populates="bookings")
     tour: Mapped[Tour] = relationship(back_populates="bookings", lazy="selectin")
@@ -279,7 +353,12 @@ class AdminUser(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     email: Mapped[str] = mapped_column(String(200), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
+    full_name: Mapped[str | None] = mapped_column(String(200))
+    role: Mapped[AdminRole] = mapped_column(
+        _enum(AdminRole, "admin_role"), default=AdminRole.staff, server_default="staff"
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

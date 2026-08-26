@@ -11,10 +11,12 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api import (
+    administrators,
     auth,
     broadcasts,
     clients,
     dashboard,
+    destinations,
     finance,
     links,
     meeting_points,
@@ -103,6 +105,8 @@ for module in (
     finance,
     referrals,
     settings_api,
+    administrators,
+    destinations,
 ):
     app.include_router(module.router)
 

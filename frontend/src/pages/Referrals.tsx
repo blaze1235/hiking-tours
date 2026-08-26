@@ -17,6 +17,7 @@ export default function Referrals() {
   const [rewards, setRewards] = useState<ReferralReward[]>([])
   const [board, setBoard] = useState<ReferrerStat[]>([])
   const [percent, setPercent] = useState('')
+  const [deposit, setDeposit] = useState('')
   const [saved, setSaved] = useState(false)
   const [filter, setFilter] = useState<RewardStatus | 'all'>('all')
   const [error, setError] = useState('')
@@ -33,6 +34,7 @@ export default function Referrals() {
       setRewards(r)
       setBoard(b)
       setPercent(String(Number(s.referral_discount_percent)))
+      setDeposit(String(Number(s.deposit_percent)))
     } catch (err) {
       setError((err as Error).message)
     }
@@ -48,8 +50,10 @@ export default function Referrals() {
     try {
       const updated = await api.put<AppSettings>('/api/settings', {
         referral_discount_percent: percent,
+        deposit_percent: deposit,
       })
       setPercent(String(Number(updated.referral_discount_percent)))
+      setDeposit(String(Number(updated.deposit_percent)))
       setSaved(true)
       setTimeout(() => setSaved(false), 1500)
     } catch (err) {
@@ -72,29 +76,50 @@ export default function Referrals() {
       {error && <div className="error">{error}</div>}
 
       <div className="card">
-        <h2>Discount rate</h2>
-        <form className="row" onSubmit={saveRate}>
-          <label htmlFor="rate" style={{ margin: 0 }}>
-            Each successful invite earns
-          </label>
-          <input
-            id="rate"
-            type="number"
-            min="0"
-            max="100"
-            step="1"
-            style={{ width: 100 }}
-            value={percent}
-            onChange={(e) => setPercent(e.target.value)}
-          />
-          <span>% off their next trek</span>
-          <button className="primary" type="submit">
-            Save
-          </button>
-          {saved && <span className="muted small">Saved ✓</span>}
+        <h2>Rates</h2>
+        <form onSubmit={saveRate}>
+          <div className="row" style={{ marginBottom: 10 }}>
+            <label htmlFor="rate" style={{ margin: 0 }}>
+              Each successful invite earns
+            </label>
+            <input
+              id="rate"
+              type="number"
+              min="0"
+              max="100"
+              step="1"
+              style={{ width: 100 }}
+              value={percent}
+              onChange={(e) => setPercent(e.target.value)}
+            />
+            <span>% off their next trek</span>
+          </div>
+          <div className="row" style={{ marginBottom: 10 }}>
+            <label htmlFor="deposit" style={{ margin: 0 }}>
+              Clients pay
+            </label>
+            <input
+              id="deposit"
+              type="number"
+              min="1"
+              max="100"
+              step="1"
+              style={{ width: 100 }}
+              value={deposit}
+              onChange={(e) => setDeposit(e.target.value)}
+            />
+            <span>% up front to secure a booking, the rest before departure</span>
+          </div>
+          <div className="row">
+            <button className="primary" type="submit">
+              Save
+            </button>
+            {saved && <span className="muted small">Saved ✓</span>}
+          </div>
         </form>
         <p className="muted small" style={{ marginBottom: 0 }}>
-          Changing this affects new invites only — discounts already promised stay as they were.
+          A discount change affects new invites only — discounts already promised stay as they
+          were. The deposit split applies to new bookings from now on.
         </p>
       </div>
 

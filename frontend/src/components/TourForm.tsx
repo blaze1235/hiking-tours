@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
-import type { Difficulty, MeetingPoint, Tour, TourStatus } from '../lib/types'
+import type { Destination, Difficulty, MeetingPoint, Tour, TourStatus } from '../lib/types'
 
 export interface TourFormValues {
   name: string
@@ -12,9 +12,16 @@ export interface TourFormValues {
   currency: string
   difficulty: Difficulty
   status: TourStatus
+  destination_id: number | null
   meeting_point_id: number | null
   meeting_point: string
   what_to_bring: string
+}
+
+/** Numeric columns come back as "320000.00"; a number input reads better bare. */
+function trimZeros(value: string | null): string {
+  if (!value) return ''
+  return String(Number(value))
 }
 
 const EMPTY: TourFormValues = {
@@ -22,11 +29,12 @@ const EMPTY: TourFormValues = {
   route_description: '',
   start_date: new Date().toISOString().slice(0, 10),
   end_date: '',
-  capacity: 15,
-  price: '0',
+  capacity: 0,
+  price: '',
   currency: 'UZS',
   difficulty: 'moderate',
   status: 'draft',
+  destination_id: null,
   meeting_point_id: null,
   meeting_point: '',
   what_to_bring: '',
@@ -39,10 +47,11 @@ export function toValues(tour: Tour): TourFormValues {
     start_date: tour.start_date,
     end_date: tour.end_date ?? '',
     capacity: tour.capacity,
-    price: tour.price,
+    price: trimZeros(tour.price),
     currency: tour.currency,
     difficulty: tour.difficulty,
     status: tour.status,
+    destination_id: tour.destination_id,
     meeting_point_id: tour.meeting_point_id,
     meeting_point: tour.meeting_point ?? '',
     what_to_bring: tour.what_to_bring ?? '',
@@ -55,6 +64,7 @@ export function toPayload(values: TourFormValues) {
     ...values,
     end_date: values.end_date || null,
     route_description: values.route_description || null,
+    destination_id: values.destination_id,
     meeting_point_id: values.meeting_point_id,
     meeting_point: values.meeting_point || null,
     what_to_bring: values.what_to_bring || null,
@@ -73,13 +83,54 @@ interface Props {
 export default function TourForm({ initial, submitLabel, busy, onSubmit, onCancel }: Props) {
   const [values, setValues] = useState<TourFormValues>(initial ?? EMPTY)
   const [points, setPoints] = useState<MeetingPoint[]>([])
+  const [destinations, setDestinations] = useState<Destination[]>([])
 
   useEffect(() => {
     api
       .get<MeetingPoint[]>('/api/meeting-points')
       .then(setPoints)
       .catch(() => setPoints([]))
+    api
+      .get<Destination[]>('/api/destinations')
+      .then(setDestinations)
+      .catch(() => setDestinations([]))
   }, [])
+
+  /**
+   * Picking a destination writes its text into the form. Only blank fields are
+   * filled, so choosing a destination never silently overwrites something the
+   * admin has already typed.
+   */
+  function applyDestination(id: number | null) {
+    const destination = destinations.find((d) => d.id === id)
+    if (!destination) {
+      set('destination_id', null)
+      return
+    }
+    setValues((current) => ({
+      ...current,
+      destination_id: destination.id,
+      name: current.name || destination.name,
+      route_description: current.route_description || destination.route_description || '',
+      what_to_bring: current.what_to_bring || destination.what_to_bring || '',
+      difficulty: destination.difficulty,
+      // A zero/blank field is a default nobody chose, so the destination may
+      // fill it. Anything the admin actually typed is left alone.
+      price: current.price || trimZeros(destination.default_price),
+      capacity: current.capacity || destination.default_capacity || 0,
+      meeting_point_id: current.meeting_point_id ?? destination.meeting_point_id,
+      end_date:
+        current.end_date ||
+        (destination.duration_days > 1 && current.start_date
+          ? new Date(
+              new Date(current.start_date).getTime() +
+                (destination.duration_days - 1) * 86_400_000,
+            )
+              .toISOString()
+              .slice(0, 10)
+          : current.end_date),
+    }))
+  }
 
   function set<K extends keyof TourFormValues>(key: K, value: TourFormValues[K]) {
     setValues((current) => ({ ...current, [key]: value }))
@@ -92,6 +143,31 @@ export default function TourForm({ initial, submitLabel, busy, onSubmit, onCance
         onSubmit(values)
       }}
     >
+      <div className="field">
+        <label htmlFor="tour-destination">Destination</label>
+        <select
+          id="tour-destination"
+          value={values.destination_id ?? ''}
+          onChange={(e) =>
+            applyDestination(e.target.value === '' ? null : Number(e.target.value))
+          }
+        >
+          <option value="">One-off — type everything below</option>
+          {destinations
+            .filter((d) => d.is_active || d.id === values.destination_id)
+            .map((destination) => (
+              <option key={destination.id} value={destination.id}>
+                {destination.name}
+                {destination.region ? ` — ${destination.region}` : ''}
+                {destination.is_active ? '' : ' (inactive)'}
+              </option>
+            ))}
+        </select>
+        <p className="muted small" style={{ margin: '4px 0 0' }}>
+          Picking one fills the blank fields below. Anything you have already typed is kept.
+        </p>
+      </div>
+
       <div className="field">
         <label htmlFor="tour-name">Name</label>
         <input

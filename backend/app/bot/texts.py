@@ -72,7 +72,9 @@ def tour_card(tour: Tour, spots_left: int, lang: Language) -> str:
     return "\n".join(lines)
 
 
-def booking_confirmation(tour: Tour, lang: Language, discount_percent=0) -> str:
+def booking_confirmation(
+    tour: Tour, lang: Language, discount_percent=0, deposit_percent=100
+) -> str:
     from decimal import Decimal
 
     rate = Decimal(discount_percent or 0)
@@ -94,10 +96,24 @@ def booking_confirmation(tour: Tour, lang: Language, discount_percent=0) -> str:
         lines += ["", f"📍 <b>{t('meeting_point', lang)}</b>\n{escape(tour.resolved_meeting_point)}"]
     if tour.what_to_bring:
         lines += ["", f"🎒 <b>{t('bring', lang)}</b>\n{escape(tour.what_to_bring)}"]
+    split = Decimal(deposit_percent or 100)
+    deposit = (due * split / Decimal(100)).quantize(Decimal("1"))
+    balance = due - deposit
+
+    lines += ["", f"💳 <b>{t('payment', lang)}</b>"]
+    if balance > 0:
+        lines.append(
+            t(
+                "payment_split",
+                lang,
+                deposit=money(deposit, tour.currency),
+                percent=percent(split),
+                balance=money(balance, tour.currency),
+            )
+        )
+    else:
+        lines.append(t("payment_instructions", lang, amount=amount))
     lines += [
-        "",
-        f"💳 <b>{t('payment', lang)}</b>",
-        t("payment_instructions", lang, amount=amount),
         f"<code>{CARD_NUMBER}</code> — {t('card_holder', lang)}",
         "",
         t("see_you", lang),
@@ -107,12 +123,18 @@ def booking_confirmation(tour: Tour, lang: Language, discount_percent=0) -> str:
 
 def my_booking_line(booking: Booking, tour: Tour, lang: Language) -> str:
     payment = t(PAYMENT_KEY.get(booking.payment_status.value, "pay_unpaid"), lang)
-    return (
-        f"🏔 <b>{escape(tour.name)}</b>\n"
-        f"📅 {long_date(tour.start_date, lang)}\n"
-        f"💳 {payment}\n"
-        f"💰 {money(tour.price, tour.currency)}"
-    )
+    lines = [
+        f"🏔 <b>{escape(tour.name)}</b>",
+        f"📅 {long_date(tour.start_date, lang)}",
+        f"💳 {payment}",
+        f"💰 {money(booking.price_due, tour.currency)}",
+    ]
+    # The half-paid case is the one clients actually need reminding about.
+    if booking.balance_due > 0 and booking.amount_paid > 0:
+        lines.append(
+            t("balance_remaining", lang, amount=money(booking.balance_due, tour.currency))
+        )
+    return "\n".join(lines)
 
 
 def announcement(tour: Tour, spots_left: int, lang: Language) -> str:

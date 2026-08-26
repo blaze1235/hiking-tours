@@ -341,7 +341,9 @@ async def register(callback: CallbackQuery, state: FSMContext) -> None:
             await callback.answer(t("tour_full", lang), show_alert=True)
             return
 
-        booking = Booking(client_id=client.id, tour_id=tour.id)
+        booking = Booking(
+            client_id=client.id, tour_id=tour.id, price_at_booking=tour.price
+        )
         session.add(booking)
         try:
             await session.flush()
@@ -377,7 +379,12 @@ async def register(callback: CallbackQuery, state: FSMContext) -> None:
         await tour_service.sync_full_status(session, tour.id)
         await session.commit()
 
-        confirmation = texts.booking_confirmation(tour, lang, discount_percent=discount)
+        confirmation = texts.booking_confirmation(
+            tour,
+            lang,
+            discount_percent=discount,
+            deposit_percent=await settings_store.deposit_percent(session),
+        )
         booking_id = booking.id
 
     await callback.message.answer(confirmation, reply_markup=kb.main_menu(lang))
@@ -732,11 +739,10 @@ async def review_receipt(callback: CallbackQuery) -> None:
             status, amount = ReceiptStatus.rejected, None
         elif action == kb.DEPOSIT:
             booking = await session.get(Booking, receipt.booking_id)
-            tour = await session.get(Tour, booking.tour_id)
-            # A deposit is whatever is already on the booking, or half the price
-            # as a sane default the admin can correct in the dashboard.
+            # The house split, whatever it is currently set to.
+            split = await settings_store.deposit_percent(session)
             status = ReceiptStatus.approved
-            amount = booking.amount_paid or (tour.price / 2)
+            amount = booking.deposit_due(split)
         else:
             status, amount = ReceiptStatus.approved, None
 

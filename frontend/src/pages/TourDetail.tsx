@@ -56,6 +56,22 @@ export default function TourDetail() {
     }
   }
 
+  async function finishTour() {
+    if (
+      !confirm(
+        'Mark this tour as finished?\n\nIt closes to new bookings and referral discounts ' +
+          'are released to whoever invited the people who came.',
+      )
+    )
+      return
+    try {
+      await api.post(`/api/tours/${id}/complete`)
+      await load()
+    } catch (err) {
+      setError((err as Error).message)
+    }
+  }
+
   async function cancelTour() {
     if (!confirm('Cancel this tour? Registered clients keep their record but it closes to new sign-ups.'))
       return
@@ -64,7 +80,11 @@ export default function TourDetail() {
   }
 
   async function setPayment(bookingId: number, payment_status: PaymentStatus) {
-    const amount_paid = payment_status === 'paid' ? tour?.price : undefined
+    const entry = roster.find((r) => r.booking_id === bookingId)
+    // Send the amount this booking actually owes, not the headline tour price —
+    // they may have a referral discount.
+    const amount_paid =
+      payment_status === 'paid' ? entry?.price_due : entry?.deposit_due
     await api.patch(`/api/tours/${id}/roster/${bookingId}`, { payment_status, amount_paid })
     await load()
   }
@@ -130,6 +150,9 @@ export default function TourDetail() {
         <div className="row">
           <button onClick={() => setEditing(true)}>Edit</button>
           <button onClick={() => setAnnouncing(true)}>📣 Announce</button>
+          {['open', 'full', 'draft'].includes(tour.status) && (
+            <button onClick={finishTour}>🏁 Mark finished</button>
+          )}
           {tour.status !== 'cancelled' && (
             <button className="danger" onClick={cancelTour}>
               Cancel tour
@@ -145,6 +168,11 @@ export default function TourDetail() {
         <p className="small">
           <strong>Spots:</strong> {tour.booked}/{tour.capacity} booked · {tour.spots_left} left
         </p>
+        {tour.destination_name && (
+          <p className="small">
+            <strong>Destination:</strong> {tour.destination_name}
+          </p>
+        )}
         {tour.route_description && (
           <p className="small">
             <strong>Route:</strong> {tour.route_description}
@@ -229,9 +257,10 @@ export default function TourDetail() {
                 <tr>
                   <th>Client</th>
                   <th>Phone</th>
-                  <th>Registered</th>
+                  <th>Due</th>
                   <th>Payment</th>
                   <th>Paid</th>
+                  <th>Balance</th>
                   <th />
                 </tr>
               </thead>
@@ -243,21 +272,37 @@ export default function TourDetail() {
                         {entry.full_name ?? `#${entry.client_id}`}
                       </Link>
                       {entry.username && <span className="muted small"> @{entry.username}</span>}
+                      <div className="muted small">booked {moment(entry.registered_at)}</div>
                     </td>
                     <td>{entry.phone ?? '—'}</td>
-                    <td className="small">{moment(entry.registered_at)}</td>
+                    <td className="small">
+                      {money(entry.price_due, tour.currency)}
+                      {Number(entry.discount_percent) > 0 && (
+                        <div className="muted small">
+                          −{Number(entry.discount_percent)}% referral
+                        </div>
+                      )}
+                    </td>
                     <td>
                       <span className={`badge ${entry.payment_status}`}>
                         {entry.payment_status}
                       </span>
                     </td>
                     <td>{money(entry.amount_paid, tour.currency)}</td>
+                    <td
+                      style={{
+                        color: Number(entry.balance_due) > 0 ? 'var(--warn)' : undefined,
+                      }}
+                    >
+                      {money(entry.balance_due, tour.currency)}
+                    </td>
                     <td>
                       <div className="row">
                         {entry.payment_status !== 'paid' && (
                           <button
                             className="small"
                             onClick={() => setPayment(entry.booking_id, 'paid')}
+                            title={`Record the full ${money(entry.price_due, tour.currency)}`}
                           >
                             Mark paid
                           </button>
@@ -266,6 +311,7 @@ export default function TourDetail() {
                           <button
                             className="small"
                             onClick={() => setPayment(entry.booking_id, 'deposit')}
+                            title={`Record the ${money(entry.deposit_due, tour.currency)} deposit`}
                           >
                             Deposit
                           </button>

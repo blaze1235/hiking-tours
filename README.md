@@ -155,6 +155,32 @@ on the links page rank every source by leads, bookings, conversion and revenue �
 including organic sources that never had a saved link.
 
 
+## Administrators
+
+Staff get their own logins under **Administrators**. Two roles:
+
+- **owner** — everything, including managing accounts
+- **staff** — everything except managing accounts
+
+The first account created by `scripts/create_admin.py` is always an owner;
+later ones default to staff. Guard rails: you cannot deactivate or delete your
+own account, and the last active owner cannot be demoted or removed — otherwise
+nobody could ever add staff again.
+
+Passwords are shown in plain text in the create form so you can copy one to a
+colleague; they can change it themselves afterwards. Anyone may change their own
+password, only owners may change someone else's.
+
+## Destinations
+
+Write up each place once — route, kit list, difficulty, usual price and
+capacity — and creating a tour becomes picking a destination and a date.
+
+Selecting a destination fills the **blank** fields on the tour form and leaves
+anything you have already typed alone, so it never overwrites your work. A
+destination a tour was built from is deactivated rather than deleted; tours keep
+their own copy of the text either way.
+
 ## Meeting points
 
 The spots you use over and over live under **Meeting points** — name, address and
@@ -242,6 +268,28 @@ numbers always reconcile — nothing is inferred from bookings.
 Rows created from a receipt are marked `auto` and cannot be edited or deleted in
 the ledger — change the receipt instead, so the two can never disagree. A unique
 index on `receipt_id` means a receipt can never post income twice.
+
+Cash taken on the day is marked on the **roster**, not as a receipt, and that
+posts to the ledger too: one manual row per booking, resized to whatever the
+receipts do not already cover. Correcting the figure corrects the ledger rather
+than adding to it.
+
+## Paying in two halves
+
+The house rule is 50/50: half up front to hold the spot, the balance before
+departure. The split is set on the **Referrals** page and applies to new
+bookings.
+
+The bot tells clients both numbers when they book, `/mytours` shows what is
+still owed, and the roster shows Due / Paid / Balance per person. A payment is
+only marked `paid` once the full amount is in; anything from the deposit
+threshold up is `deposit`, anything below stays `unpaid`.
+
+Payments **accumulate** — approving the second half adds to the first rather
+than replacing it, and each half is its own ledger entry.
+
+A referral discount is applied before the split, so a 20%-off booking on a
+500,000 trek owes 400,000, with a 200,000 deposit.
 
 ## Broadcasts
 

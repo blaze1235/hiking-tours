@@ -12,6 +12,7 @@ from app.models import (
     Client,
     InteractionType,
     Language,
+    Destination,
     MeetingPoint,
     Tour,
     TourImage,
@@ -30,7 +31,9 @@ from app.schemas import (
 )
 from app.config import settings
 from app.services import clients as client_service
+from app.services import finance
 from app.services import referrals as referral_service
+from app.services import settings_store
 from app.services import tours as tour_service
 
 router = APIRouter(prefix="/api/tours", tags=["tours"])
@@ -44,8 +47,16 @@ def _out(row: dict) -> TourOut:
             "booked": int(row["taken"]),
             "spots_left": int(row["spots_left"]),
             "resolved_meeting_point": tour.resolved_meeting_point,
+            "destination_name": tour.destination.name if tour.destination else None,
         }
     )
+
+
+async def _check_destination(session, destination_id: int | None) -> None:
+    if destination_id is None:
+        return
+    if await session.get(Destination, destination_id) is None:
+        raise HTTPException(status_code=422, detail="That destination does not exist")
 
 
 async def _check_meeting_point(session, meeting_point_id: int | None) -> None:
@@ -78,6 +89,7 @@ async def get_tour(tour_id: int, session: SessionDep, admin: AdminDep) -> TourOu
 @router.post("", response_model=TourOut, status_code=status.HTTP_201_CREATED)
 async def create_tour(payload: TourIn, session: SessionDep, admin: AdminDep) -> TourOut:
     await _check_meeting_point(session, payload.meeting_point_id)
+    await _check_destination(session, payload.destination_id)
     tour = Tour(**payload.model_dump())
     session.add(tour)
     await session.commit()
@@ -91,6 +103,8 @@ async def update_tour(
     data = payload.model_dump(exclude_unset=True)
     if "meeting_point_id" in data:
         await _check_meeting_point(session, data["meeting_point_id"])
+    if "destination_id" in data:
+        await _check_destination(session, data["destination_id"])
     tour: Tour = (await _load(session, tour_id))["tour"]
     was_completed = tour.status is TourStatus.completed
     for field, value in data.items():
@@ -102,6 +116,30 @@ async def update_tour(
         await session.flush()
         await referral_service.settle_tour(session, tour_id)
 
+    # Changing capacity has to move the tour between open and full, or raising
+    # the limit on a sold-out trek would leave it closed to bookings.
+    if "capacity" in data and tour.status in (TourStatus.open, TourStatus.full):
+        await session.flush()
+        await tour_service.sync_full_status(session, tour_id)
+
+    await session.commit()
+    return _out(await _load(session, tour_id))
+
+
+@router.post("/{tour_id}/complete", response_model=TourOut)
+async def complete_tour(tour_id: int, session: SessionDep, admin: AdminDep) -> TourOut:
+    """Close a tour that has happened. This is also what settles referral
+    rewards, which is why it deserves a one-click button rather than a status
+    dropdown buried in the edit form."""
+    tour: Tour = (await _load(session, tour_id))["tour"]
+    if tour.status is TourStatus.cancelled:
+        raise HTTPException(status_code=409, detail="A cancelled tour cannot be completed")
+    if tour.status is TourStatus.completed:
+        raise HTTPException(status_code=409, detail="That tour is already completed")
+
+    tour.status = TourStatus.completed
+    await session.flush()
+    await referral_service.settle_tour(session, tour_id)
     await session.commit()
     return _out(await _load(session, tour_id))
 
@@ -110,6 +148,13 @@ async def update_tour(
 async def cancel_tour(tour_id: int, session: SessionDep, admin: AdminDep) -> TourOut:
     tour: Tour = (await _load(session, tour_id))["tour"]
     tour.status = TourStatus.cancelled
+    await session.flush()
+
+    # A trek that never happened earns nobody a referral discount.
+    bookings = await session.scalars(select(Booking.id).where(Booking.tour_id == tour_id))
+    for booking_id in bookings.all():
+        await referral_service.void_for_booking(session, booking_id)
+
     await session.commit()
     return _out(await _load(session, tour_id))
 
@@ -126,6 +171,7 @@ async def roster(tour_id: int, session: SessionDep, admin: AdminDep) -> list[Ros
             .order_by(Booking.registered_at)
         )
     ).all()
+    split = await settings_store.deposit_percent(session)
     return [
         RosterEntry(
             booking_id=b.id,
@@ -136,6 +182,10 @@ async def roster(tour_id: int, session: SessionDep, admin: AdminDep) -> list[Ros
             payment_status=b.payment_status,
             amount_paid=b.amount_paid,
             registered_at=b.registered_at,
+            price_due=b.price_due,
+            deposit_due=b.deposit_due(split),
+            balance_due=b.balance_due,
+            discount_percent=b.discount_percent,
         )
         for b, c in rows
     ]
@@ -167,9 +217,22 @@ async def update_booking(
         InteractionType.admin_note,
         f"Payment updated → {booking.payment_status.value} ({booking.amount_paid})",
     )
+    # Cash taken on the day is recorded here, not as a receipt, so the ledger
+    # has to follow or the P&L under-reports.
+    tour_row = await session.get(Tour, booking.tour_id)
+    person = await session.get(Client, booking.client_id)
+    await finance.sync_manual_payment(
+        session,
+        booking=booking,
+        tour=tour_row,
+        client=person,
+        total_paid=booking.amount_paid,
+        created_by=admin.email,
+    )
     await session.commit()
 
     client = await session.get(Client, booking.client_id)
+    split = await settings_store.deposit_percent(session)
     return RosterEntry(
         booking_id=booking.id,
         client_id=client.id,
@@ -179,6 +242,10 @@ async def update_booking(
         payment_status=booking.payment_status,
         amount_paid=booking.amount_paid,
         registered_at=booking.registered_at,
+        price_due=booking.price_due,
+        deposit_due=booking.deposit_due(split),
+        balance_due=booking.balance_due,
+        discount_percent=booking.discount_percent,
     )
 
 

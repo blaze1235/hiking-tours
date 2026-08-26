@@ -11,9 +11,11 @@ const NAV = [
   { to: '/receipts', label: 'Receipts', end: false },
   { to: '/finance', label: 'Finance', end: false },
   { to: '/referrals', label: 'Referrals', end: false },
+  { to: '/destinations', label: 'Destinations', end: false },
   { to: '/meeting-points', label: 'Meeting points', end: false },
   { to: '/broadcast', label: 'Broadcast', end: false },
   { to: '/links', label: 'Tracking links', end: false },
+  { to: '/administrators', label: 'Administrators', end: false },
 ]
 
 export default function Layout({ children }: { children: ReactNode }) {

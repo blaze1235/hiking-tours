@@ -23,6 +23,7 @@ from app.models import (
 )
 from app.services import clients as client_service
 from app.services import finance
+from app.services import settings_store
 
 log = logging.getLogger(__name__)
 
@@ -95,9 +96,18 @@ async def decide(
         due = booking.price_due
         paid = amount if amount is not None else due
         receipt.amount = paid
-        booking.amount_paid = paid
-        booking.payment_status = PaymentStatus.paid if paid >= due else PaymentStatus.deposit
-        detail = f"{booking.payment_status.value} ({paid})"
+
+        # Payments accumulate: the second half adds to the first, it does not
+        # replace it. Anything else would wipe out the deposit already banked.
+        booking.amount_paid = (booking.amount_paid or Decimal(0)) + paid
+        deposit_needed = booking.deposit_due(await settings_store.deposit_percent(session))
+        if booking.amount_paid >= due:
+            booking.payment_status = PaymentStatus.paid
+        elif booking.amount_paid >= deposit_needed:
+            booking.payment_status = PaymentStatus.deposit
+        else:
+            booking.payment_status = PaymentStatus.unpaid
+        detail = f"{booking.payment_status.value}, +{paid} (total {booking.amount_paid})"
 
         # The ledger is the single source of truth for revenue, so post it here
         # rather than deriving money from bookings later.
@@ -128,6 +138,12 @@ def client_message(booking: Booking, tour: Tour, client: Client, status: Receipt
     if status is ReceiptStatus.rejected:
         return t("receipt_rejected", client.language, tour=tour.name)
     if booking.payment_status is PaymentStatus.deposit:
-        return t("receipt_deposit_ok", client.language, tour=tour.name)
+        # Say the number, so nobody has to ask what is still owed.
+        return t(
+            "deposit_received_balance",
+            client.language,
+            tour=tour.name,
+            balance=f"{booking.balance_due:,.0f} {tour.currency}",
+        )
     return t("receipt_approved", client.language, tour=tour.name)
 

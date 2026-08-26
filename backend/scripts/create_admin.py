@@ -12,10 +12,10 @@ import asyncio
 import getpass
 import sys
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.db import SessionLocal
-from app.models import AdminUser
+from app.models import AdminRole, AdminUser
 from app.security import hash_password
 
 
@@ -37,12 +37,18 @@ async def main(email: str, password: str) -> None:
     async with SessionLocal() as session:
         admin = await session.scalar(select(AdminUser).where(AdminUser.email == email))
         if admin is None:
-            session.add(AdminUser(email=email, password_hash=hash_password(password)))
-            action = "created"
+            # The very first account must be an owner, or nobody could ever add
+            # the rest of the team. Later ones default to staff.
+            existing = await session.scalar(select(func.count(AdminUser.id))) or 0
+            role = AdminRole.owner if existing == 0 else AdminRole.staff
+            session.add(
+                AdminUser(email=email, password_hash=hash_password(password), role=role)
+            )
+            action = f"created ({role.value})"
         else:
             admin.password_hash = hash_password(password)
             admin.is_active = True
-            action = "password reset for"
+            action = f"password reset for ({admin.role.value})"
         await session.commit()
     print(f"Admin {action}: {email}")
 

@@ -1,4 +1,6 @@
-"""Admin login. Single admin to start, but the table supports more."""
+"""Admin login for the whole team."""
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 
@@ -21,6 +23,9 @@ async def login(payload: LoginIn, session: SessionDep) -> TokenOut:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password"
         )
+    # Useful on the Administrators page: who is actually using their account.
+    admin.last_login_at = datetime.now(timezone.utc)
+    await session.commit()
     return TokenOut(access_token=create_access_token(admin.email), email=admin.email)
 
 

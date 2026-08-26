@@ -24,6 +24,27 @@ export default function Tours() {
   const [error, setError] = useState('')
   // Set right after creating an open tour — this is the announce prompt.
   const [announce, setAnnounce] = useState<Tour | null>(null)
+  const [finishing, setFinishing] = useState<number | null>(null)
+
+  async function finish(tour: Tour) {
+    if (
+      !confirm(
+        `Mark “${tour.name}” as finished?\n\nThis closes it to new bookings and releases ` +
+          `referral discounts to whoever invited the people who came.`,
+      )
+    )
+      return
+    setFinishing(tour.id)
+    setError('')
+    try {
+      await api.post(`/api/tours/${tour.id}/complete`)
+      await load()
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setFinishing(null)
+    }
+  }
 
   const load = useCallback(async () => {
     try {
@@ -102,6 +123,7 @@ export default function Tours() {
                   <th>Price</th>
                   <th>Spots</th>
                   <th>Status</th>
+                  <th />
                 </tr>
               </thead>
               <tbody>
@@ -124,6 +146,18 @@ export default function Tours() {
                     </td>
                     <td>
                       <span className={`badge ${tour.status}`}>{tour.status}</span>
+                    </td>
+                    <td>
+                      {['open', 'full', 'draft'].includes(tour.status) && (
+                        <button
+                          className="small"
+                          disabled={finishing === tour.id}
+                          onClick={() => finish(tour)}
+                          title="Close the tour and settle referral rewards"
+                        >
+                          {finishing === tour.id ? 'Finishing…' : '🏁 Finish'}
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

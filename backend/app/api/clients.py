@@ -130,6 +130,7 @@ async def client_detail(client_id: int, session: SessionDep, admin: AdminDep) ->
             price=t.price,
             discount_percent=b.discount_percent,
             price_due=b.price_due,
+            balance_due=b.balance_due,
             tour_status=t.status,
         )
         for b, t in booking_rows

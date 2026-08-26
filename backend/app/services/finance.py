@@ -274,3 +274,68 @@ async def client_ltv(session: AsyncSession, client_id: int) -> Decimal:
         )
     )
     return money(total)
+
+
+async def sync_manual_payment(
+    session: AsyncSession,
+    *,
+    booking: Booking,
+    tour: Tour,
+    client: Client,
+    total_paid: Decimal,
+    created_by: str,
+) -> Transaction | None:
+    """Reconcile the ledger with a payment total typed on the roster.
+
+    Cash handed over on the day never becomes a receipt, so without this the
+    P&L silently under-reports. The roster gives an absolute total, not an
+    increment, so this keeps exactly one manual row per booking and resizes it
+    to whatever the receipts do not already cover — editing the figure corrects
+    the ledger instead of adding to it.
+    """
+    from_receipts = Decimal(
+        await session.scalar(
+            select(func.coalesce(func.sum(Transaction.amount), 0)).where(
+                Transaction.booking_id == booking.id,
+                Transaction.receipt_id.isnot(None),
+                Transaction.type == TransactionType.income,
+            )
+        )
+        or 0
+    )
+    manual = await session.scalar(
+        select(Transaction).where(
+            Transaction.booking_id == booking.id,
+            Transaction.receipt_id.is_(None),
+            Transaction.type == TransactionType.income,
+        )
+    )
+
+    remainder = money(Decimal(total_paid or 0) - from_receipts)
+    if remainder <= 0:
+        if manual is not None:
+            await session.delete(manual)
+            await session.flush()
+        return None
+
+    if manual is not None:
+        manual.amount = remainder
+        manual.created_by = created_by
+        await session.flush()
+        return manual
+
+    entry = Transaction(
+        type=TransactionType.income,
+        category=PAYMENT_CATEGORY,
+        amount=remainder,
+        currency=tour.currency,
+        occurred_on=date.today(),
+        description=f"Payment from {client.full_name or client.telegram_id} for {tour.name}",
+        tour_id=tour.id,
+        client_id=client.id,
+        booking_id=booking.id,
+        created_by=created_by,
+    )
+    session.add(entry)
+    await session.flush()
+    return entry
