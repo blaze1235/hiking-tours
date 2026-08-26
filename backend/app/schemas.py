@@ -12,7 +12,9 @@ from app.models import (
     Language,
     PaymentStatus,
     ReceiptStatus,
+    RewardStatus,
     TourStatus,
+    TransactionType,
 )
 
 
@@ -139,12 +141,19 @@ class ClientBookingOut(BaseModel):
     payment_status: PaymentStatus
     amount_paid: Decimal
     registered_at: datetime
+    price: Decimal = Decimal(0)
+    discount_percent: Decimal = Decimal(0)
+    price_due: Decimal = Decimal(0)
+    tour_status: TourStatus | None = None
 
 
 class ClientDetailOut(BaseModel):
     client: ClientOut
     bookings: list[ClientBookingOut]
     interactions: list[InteractionOut]
+    stats: "ClientStats"
+    referral: "ClientReferralInfo"
+    receipts: list["ReceiptOut"] = []
 
 
 class NoteIn(BaseModel):
@@ -170,14 +179,37 @@ class UpcomingTour(BaseModel):
     status: TourStatus
 
 
+class ActionItem(BaseModel):
+    """Something that needs a human, with a link to go and do it."""
+
+    kind: str
+    label: str
+    count: int
+    href: str
+
+
 class DashboardOut(BaseModel):
+    # money
+    revenue_this_month: Decimal
+    revenue_last_month: Decimal
+    revenue_change: float
+    expenses_this_month: Decimal
+    net_this_month: Decimal
+    outstanding: Decimal
+    outstanding_bookings: int
+    # people
     total_leads: int
     leads_this_week: int
     bookings_this_month: int
-    revenue: Decimal
     conversion_rate: float
+    repeat_rate: float
+    # what needs doing
+    actions: list[ActionItem]
     leads_by_source: list[SourceStat]
     upcoming_tours: list[UpcomingTour]
+    by_month: list["MonthTotal"]
+    # kept for compatibility with the old KPI tile
+    revenue: Decimal
 
 
 # --- broadcast -------------------------------------------------------------
@@ -302,3 +334,143 @@ class ReceiptDecision(BaseModel):
         if value is ReceiptStatus.pending:
             raise ValueError("A decision must be approved or rejected")
         return value
+
+
+# --- settings --------------------------------------------------------------
+class SettingsOut(BaseModel):
+    referral_discount_percent: Decimal
+
+
+class SettingsUpdate(BaseModel):
+    referral_discount_percent: Decimal = Field(ge=0, le=100)
+
+
+# --- finance ---------------------------------------------------------------
+class TransactionIn(BaseModel):
+    type: TransactionType
+    category: str = Field(min_length=1, max_length=60)
+    amount: Decimal = Field(gt=0)
+    currency: str = "UZS"
+    occurred_on: date
+    description: str | None = None
+    tour_id: int | None = None
+    client_id: int | None = None
+
+
+class TransactionUpdate(BaseModel):
+    category: str | None = Field(default=None, min_length=1, max_length=60)
+    amount: Decimal | None = Field(default=None, gt=0)
+    occurred_on: date | None = None
+    description: str | None = None
+    tour_id: int | None = None
+
+
+class TransactionOut(ORM):
+    id: int
+    type: TransactionType
+    category: str
+    amount: Decimal
+    currency: str
+    occurred_on: date
+    description: str | None
+    tour_id: int | None
+    client_id: int | None
+    booking_id: int | None
+    receipt_id: int | None
+    created_by: str | None
+    created_at: datetime
+    tour_name: str | None = None
+    client_name: str | None = None
+
+
+class CategoryTotal(BaseModel):
+    type: str
+    category: str
+    total: Decimal
+    entries: int
+
+
+class MonthTotal(BaseModel):
+    month: str
+    income: Decimal
+    expenses: Decimal
+    net: Decimal
+
+
+class TourProfit(BaseModel):
+    tour_id: int
+    name: str
+    start_date: date
+    status: str
+    currency: str
+    booked: int
+    income: Decimal
+    expenses: Decimal
+    net: Decimal
+
+
+class ProfitAndLoss(BaseModel):
+    income: Decimal
+    expenses: Decimal
+    net: Decimal
+    margin: float
+    entries: int
+    outstanding: Decimal
+    outstanding_bookings: int
+    by_category: list[CategoryTotal]
+    by_month: list[MonthTotal]
+    by_tour: list[TourProfit]
+
+
+# --- referrals -------------------------------------------------------------
+class ReferralRewardOut(BaseModel):
+    id: int
+    referrer_id: int
+    referrer_name: str | None
+    invitee_id: int
+    invitee_name: str | None
+    tour_name: str | None
+    percent: Decimal
+    status: RewardStatus
+    earned_at: datetime | None
+    created_at: datetime
+
+
+class ReferrerStat(BaseModel):
+    client_id: int
+    name: str | None
+    invited: int
+    travelled: int
+    revenue_from_invitees: Decimal
+
+
+# --- richer client page ----------------------------------------------------
+class InvitedClient(BaseModel):
+    id: int
+    name: str | None
+    status: ClientStatus
+    joined_at: datetime
+    bookings: int
+    travelled: bool
+
+
+class ClientReferralInfo(BaseModel):
+    code: str | None
+    link: str | None
+    invited_by_id: int | None
+    invited_by_name: str | None
+    invited: list[InvitedClient]
+    available_percent: Decimal
+    rewards: list[ReferralRewardOut]
+
+
+class ClientStats(BaseModel):
+    ltv: Decimal
+    bookings: int
+    tours_completed: int
+    outstanding: Decimal
+    first_booking_at: datetime | None
+    last_booking_at: datetime | None
+    avg_order: Decimal
+
+ClientDetailOut.model_rebuild()

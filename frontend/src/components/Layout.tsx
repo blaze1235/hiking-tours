@@ -9,6 +9,8 @@ const NAV = [
   { to: '/tours', label: 'Tours', end: false },
   { to: '/clients', label: 'Clients', end: false },
   { to: '/receipts', label: 'Receipts', end: false },
+  { to: '/finance', label: 'Finance', end: false },
+  { to: '/referrals', label: 'Referrals', end: false },
   { to: '/meeting-points', label: 'Meeting points', end: false },
   { to: '/broadcast', label: 'Broadcast', end: false },
   { to: '/links', label: 'Tracking links', end: false },

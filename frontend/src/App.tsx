@@ -5,10 +5,12 @@ import Broadcast from './pages/Broadcast'
 import ClientDetail from './pages/ClientDetail'
 import Clients from './pages/Clients'
 import Dashboard from './pages/Dashboard'
+import Finance from './pages/Finance'
 import Links from './pages/Links'
 import Login from './pages/Login'
 import MeetingPoints from './pages/MeetingPoints'
 import Receipts from './pages/Receipts'
+import Referrals from './pages/Referrals'
 import TourDetail from './pages/TourDetail'
 import Tours from './pages/Tours'
 
@@ -33,6 +35,8 @@ export default function App() {
         <Route path="/clients/:id" element={<ClientDetail />} />
         <Route path="/meeting-points" element={<MeetingPoints />} />
         <Route path="/receipts" element={<Receipts />} />
+        <Route path="/finance" element={<Finance />} />
+        <Route path="/referrals" element={<Referrals />} />
         <Route path="/broadcast" element={<Broadcast />} />
         <Route path="/links" element={<Links />} />
         <Route path="*" element={<Navigate to="/" replace />} />

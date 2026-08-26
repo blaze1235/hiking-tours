@@ -22,6 +22,7 @@ from app.models import (
     TourStatus,
 )
 from app.services import clients as client_service
+from app.services import finance
 
 log = logging.getLogger(__name__)
 
@@ -89,14 +90,26 @@ async def decide(
     receipt.review_note = note
 
     if status is ReceiptStatus.approved:
-        # A deposit passes an explicit amount; full payment defaults to the price.
-        paid = amount if amount is not None else tour.price
+        # A deposit passes an explicit amount; full payment defaults to what
+        # this client owes, which is the price minus any referral discount.
+        due = booking.price_due
+        paid = amount if amount is not None else due
         receipt.amount = paid
         booking.amount_paid = paid
-        booking.payment_status = (
-            PaymentStatus.paid if paid >= tour.price else PaymentStatus.deposit
-        )
+        booking.payment_status = PaymentStatus.paid if paid >= due else PaymentStatus.deposit
         detail = f"{booking.payment_status.value} ({paid})"
+
+        # The ledger is the single source of truth for revenue, so post it here
+        # rather than deriving money from bookings later.
+        await finance.record_payment(
+            session,
+            booking=booking,
+            tour=tour,
+            client=client,
+            amount=paid,
+            receipt_id=receipt.id,
+            created_by=reviewed_by,
+        )
     else:
         detail = "rejected"
 

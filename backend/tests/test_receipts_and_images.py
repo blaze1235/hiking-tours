@@ -77,8 +77,11 @@ class FakePhoto:
 # --- 1. the persistent reply keyboard --------------------------------------
 async def test_menu_labels_cover_every_language():
     labels = kb.menu_labels()
-    # 5 actions x 3 languages, all distinct strings
-    assert len(labels) == 15
+    actions = {"menu_tours", "menu_my_tours", "menu_receipt", "menu_invite",
+               "menu_language", "menu_help"}
+    # Every action reachable in every language, and no label collides.
+    assert set(labels.values()) == actions
+    assert len(labels) == len(actions) * len(LANGS)
     for lang in LANGS:
         assert t("menu_tours", lang) in labels
         assert labels[t("menu_receipt", lang)] == "menu_receipt"

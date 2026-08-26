@@ -15,9 +15,12 @@ from app.api import (
     broadcasts,
     clients,
     dashboard,
+    finance,
     links,
     meeting_points,
     receipts,
+    referrals,
+    settings_api,
     tours,
 )
 from app.bot.bot import bot, dp, register_handlers
@@ -88,7 +91,19 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for module in (auth, dashboard, tours, clients, broadcasts, links, meeting_points, receipts):
+for module in (
+    auth,
+    dashboard,
+    tours,
+    clients,
+    broadcasts,
+    links,
+    meeting_points,
+    receipts,
+    finance,
+    referrals,
+    settings_api,
+):
     app.include_router(module.router)
 
 telegram = APIRouter(tags=["telegram"])

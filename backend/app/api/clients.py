@@ -1,20 +1,38 @@
 """CRM: searchable client list, detail view, notes and manual status changes."""
 from datetime import date, datetime, time, timezone
+from decimal import Decimal
 
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import func, or_, select
 
 from app.deps import AdminDep, SessionDep
-from app.models import Booking, Client, ClientStatus, Interaction, InteractionType, Tour
+from app.models import (
+    Booking,
+    Client,
+    ClientStatus,
+    Interaction,
+    InteractionType,
+    PaymentReceipt,
+    ReferralReward,
+    RewardStatus,
+    Tour,
+    TourStatus,
+)
 from app.schemas import (
     ClientBookingOut,
     ClientDetailOut,
     ClientOut,
+    ClientReferralInfo,
+    ClientStats,
     ClientUpdate,
     InteractionOut,
+    InvitedClient,
     NoteIn,
+    ReferralRewardOut,
 )
 from app.services import clients as client_service
+from app.services import finance
+from app.services import referrals as referral_service
 
 router = APIRouter(prefix="/api/clients", tags=["clients"])
 
@@ -100,23 +118,130 @@ async def client_detail(client_id: int, session: SessionDep, admin: AdminDep) ->
         )
     ).all()
 
+    bookings = [
+        ClientBookingOut(
+            booking_id=b.id,
+            tour_id=t.id,
+            tour_name=t.name,
+            start_date=t.start_date,
+            payment_status=b.payment_status,
+            amount_paid=b.amount_paid,
+            registered_at=b.registered_at,
+            price=t.price,
+            discount_percent=b.discount_percent,
+            price_due=b.price_due,
+            tour_status=t.status,
+        )
+        for b, t in booking_rows
+    ]
+
+    # --- money -------------------------------------------------------------
+    ltv = await finance.client_ltv(session, client_id)
+    completed = sum(1 for b, t in booking_rows if t.status is TourStatus.completed)
+    owed = sum(
+        max(Decimal(0), b.price_due - b.amount_paid)
+        for b, t in booking_rows
+        if t.status is not TourStatus.cancelled
+    )
+    stats = ClientStats(
+        ltv=finance.money(ltv),
+        bookings=len(bookings),
+        tours_completed=completed,
+        outstanding=finance.money(owed),
+        first_booking_at=min((b.registered_at for b, _ in booking_rows), default=None),
+        last_booking_at=max((b.registered_at for b, _ in booking_rows), default=None),
+        avg_order=finance.money(ltv / completed) if completed else finance.money(0),
+    )
+
+    # --- referrals ---------------------------------------------------------
+    inviter = (
+        await session.get(Client, client.referred_by_id) if client.referred_by_id else None
+    )
+    invited_rows = (
+        await session.execute(
+            select(Client, func.count(Booking.id))
+            .outerjoin(Booking, Booking.client_id == Client.id)
+            .where(Client.referred_by_id == client_id)
+            .group_by(Client.id)
+            .order_by(Client.first_contact_at.desc())
+        )
+    ).all()
+    travelled_ids = set(
+        (
+            await session.scalars(
+                select(ReferralReward.invitee_id).where(
+                    ReferralReward.referrer_id == client_id,
+                    ReferralReward.status.in_([RewardStatus.earned, RewardStatus.used]),
+                )
+            )
+        ).all()
+    )
+
+    reward_rows = (
+        await session.execute(
+            select(ReferralReward, Client.full_name, Tour.name)
+            .join(Client, Client.id == ReferralReward.invitee_id)
+            .outerjoin(Booking, Booking.id == ReferralReward.invitee_booking_id)
+            .outerjoin(Tour, Tour.id == Booking.tour_id)
+            .where(ReferralReward.referrer_id == client_id)
+            .order_by(ReferralReward.created_at.desc())
+        )
+    ).all()
+
+    referral = ClientReferralInfo(
+        code=client.referral_code,
+        link=referral_service.link_for(client.referral_code) if client.referral_code else None,
+        invited_by_id=inviter.id if inviter else None,
+        invited_by_name=inviter.full_name if inviter else None,
+        invited=[
+            InvitedClient(
+                id=person.id,
+                name=person.full_name,
+                status=person.status,
+                joined_at=person.first_contact_at,
+                bookings=int(count),
+                travelled=person.id in travelled_ids,
+            )
+            for person, count in invited_rows
+        ],
+        available_percent=await referral_service.available_percent(session, client_id),
+        rewards=[
+            ReferralRewardOut(
+                id=r.id,
+                referrer_id=r.referrer_id,
+                referrer_name=client.full_name,
+                invitee_id=r.invitee_id,
+                invitee_name=invitee_name,
+                tour_name=tour_name,
+                percent=r.percent,
+                status=r.status,
+                earned_at=r.earned_at,
+                created_at=r.created_at,
+            )
+            for r, invitee_name, tour_name in reward_rows
+        ],
+    )
+
+    # --- receipts ----------------------------------------------------------
+    from app.api.receipts import _base_query, _out as receipt_out
+
+    receipt_rows = (
+        await session.execute(
+            _base_query()
+            .where(PaymentReceipt.client_id == client_id)
+            .order_by(PaymentReceipt.created_at.desc())
+        )
+    ).all()
+
     return ClientDetailOut(
         client=ClientOut.model_validate(client).model_copy(
-            update={"bookings_count": len(booking_rows)}
+            update={"bookings_count": len(bookings)}
         ),
-        bookings=[
-            ClientBookingOut(
-                booking_id=b.id,
-                tour_id=t.id,
-                tour_name=t.name,
-                start_date=t.start_date,
-                payment_status=b.payment_status,
-                amount_paid=b.amount_paid,
-                registered_at=b.registered_at,
-            )
-            for b, t in booking_rows
-        ],
+        bookings=bookings,
         interactions=[InteractionOut.model_validate(i) for i in interactions],
+        stats=stats,
+        referral=referral,
+        receipts=[receipt_out(r, c, t, b) for r, c, t, b in receipt_rows],
     )
 
 

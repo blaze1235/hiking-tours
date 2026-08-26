@@ -30,6 +30,7 @@ from app.schemas import (
 )
 from app.config import settings
 from app.services import clients as client_service
+from app.services import referrals as referral_service
 from app.services import tours as tour_service
 
 router = APIRouter(prefix="/api/tours", tags=["tours"])
@@ -91,8 +92,16 @@ async def update_tour(
     if "meeting_point_id" in data:
         await _check_meeting_point(session, data["meeting_point_id"])
     tour: Tour = (await _load(session, tour_id))["tour"]
+    was_completed = tour.status is TourStatus.completed
     for field, value in data.items():
         setattr(tour, field, value)
+
+    # Marking a tour completed is what turns pending referrals into real
+    # discounts: the invited friend has now actually travelled.
+    if tour.status is TourStatus.completed and not was_completed:
+        await session.flush()
+        await referral_service.settle_tour(session, tour_id)
+
     await session.commit()
     return _out(await _load(session, tour_id))
 
@@ -188,6 +197,8 @@ async def remove_from_roster(
         InteractionType.admin_note,
         f"Removed from tour #{tour_id} by admin",
     )
+    # Their referrer does not earn a discount for a booking that is gone.
+    await referral_service.void_for_booking(session, booking.id)
     await session.delete(booking)
     await session.flush()
     await tour_service.sync_full_status(session, tour_id)

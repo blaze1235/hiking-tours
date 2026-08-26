@@ -17,6 +17,7 @@ REGISTER = "reg"
 BACK = "back"
 LANG = "lang"
 RECEIPT_FOR = "rcpt"
+PAY_NOW = "pay"
 APPROVE = "ok"
 REJECT = "no"
 DEPOSIT = "dep"
@@ -33,6 +34,9 @@ def main_menu(lang: Language) -> ReplyKeyboardMarkup:
             ],
             [
                 KeyboardButton(text=t("menu_receipt", lang)),
+                KeyboardButton(text=t("menu_invite", lang)),
+            ],
+            [
                 KeyboardButton(text=t("menu_language", lang)),
                 KeyboardButton(text=t("menu_help", lang)),
             ],
@@ -45,7 +49,14 @@ def main_menu(lang: Language) -> ReplyKeyboardMarkup:
 def menu_labels() -> dict[str, str]:
     """Every menu label in every language -> the action it maps to. Lets the
     handler match a tapped button without knowing the client's language first."""
-    actions = ("menu_tours", "menu_my_tours", "menu_receipt", "menu_language", "menu_help")
+    actions = (
+        "menu_tours",
+        "menu_my_tours",
+        "menu_receipt",
+        "menu_invite",
+        "menu_language",
+        "menu_help",
+    )
     return {t(key, lang): key for key in actions for lang in LANGS}
 
 
@@ -120,5 +131,30 @@ def register_cta(tour_id: int, lang: Language) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text=t("btn_details", lang), callback_data=f"{TOUR}:{tour_id}")]
+        ]
+    )
+
+
+def share_invite(link: str, message: str, lang: Language) -> InlineKeyboardMarkup:
+    """A one-tap forward of the client's own invite link."""
+    from urllib.parse import quote
+
+    share_url = f"https://t.me/share/url?url={quote(link)}&text={quote(message)}"
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text=t("btn_share_invite", lang), url=share_url)]
+        ]
+    )
+
+
+def pay_now(booking_id: int, lang: Language) -> InlineKeyboardMarkup:
+    """Shown right after booking, so the receipt is one tap away."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=t("menu_receipt", lang), callback_data=f"{RECEIPT_FOR}:{booking_id}"
+                )
+            ]
         ]
     )

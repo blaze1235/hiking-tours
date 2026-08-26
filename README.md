@@ -33,10 +33,11 @@ with no command to remember. Clients send a photo of their payment receipt and
 you approve it — in Telegram or in the dashboard. Capacity is re-checked at the
 moment of writing, so a tour that fills up mid-flow can't be overbooked.
 
-**Dashboard** — KPIs and a prominent leads-by-source view, tour CRUD with
-per-tour rosters and payment marking, a searchable CRM with full interaction
-timelines, segment broadcasts, reusable meeting points, and a
-one-input tracking-link generator.
+**Dashboard** — a "needs you" list and money KPIs on the home screen, tour CRUD
+with per-tour rosters, photos and payment marking, a searchable CRM where each
+client page shows lifetime value, who invited them and who they invited, a
+finance ledger with P&L, the referral programme, segment broadcasts, reusable
+meeting points, and a one-input tracking-link generator.
 
 **Attribution** — every client is tagged with the source label from the link
 they arrived through, on first contact only. Returning clients keep their
@@ -202,6 +203,46 @@ Bytes live in Postgres, so there is no object store to configure. The first time
 the bot sends a photo it uploads the bytes and caches Telegram's `file_id`; every
 later send reuses that handle instead of re-uploading.
 
+## Referrals
+
+Every client gets a personal invite link from the bot (🎁 Invite & save, or
+`/invite`). The rule the business asked for is enforced literally: a referrer
+earns their discount **only once the friend they invited has actually
+travelled** — not when the friend books.
+
+The lifecycle, visible on the **Referrals** page:
+
+| Status | Meaning |
+| --- | --- |
+| `pending` | the invited friend booked, but has not travelled yet |
+| `earned` | their tour was marked **completed** and they had paid — the discount is live |
+| `used` | the referrer spent it on one of their own bookings |
+| `void` | the friend never paid, or their booking was removed |
+
+Marking a tour **completed** is what settles rewards, so the dashboard nags you
+about tours whose date has passed but which are still `open`.
+
+The rate is set on the Referrals page and applies to new invites only —
+discounts already promised keep the rate they were created at, and the
+percentage is copied onto the booking when it is spent, so later changes never
+rewrite what a client was told. A client cannot invite themselves, and unknown
+codes are ignored.
+
+## Finance
+
+Every approved receipt posts an income row automatically; costs are entered by
+hand under **Finance**. The P&L is built entirely from that ledger, so the
+numbers always reconcile — nothing is inferred from bookings.
+
+- Income, expenses, net and margin, with month-by-month bars
+- Spend by category (transport, guide, food, permits, equipment, marketing…)
+- **Profit per tour**, which is the report that decides which treks to repeat
+- Outstanding: what is booked but not yet paid, net of referral discounts
+
+Rows created from a receipt are marked `auto` and cannot be edited or deleted in
+the ledger — change the receipt instead, so the two can never disagree. A unique
+index on `receipt_id` means a receipt can never post income twice.
+
 ## Broadcasts
 
 Nothing ever sends without a confirm click. Creating a tour with status `open`
@@ -212,6 +253,19 @@ Every broadcast is logged with delivered/failed counts.
 
 Segments: all clients, past attendees (`booked`/`repeat`), leads who never
 booked (`new`/`contacted`), and attendees of a specific tour.
+
+## The client page
+
+Each client's page answers the questions that matter about one person:
+
+- **Lifetime value** — summed from the ledger, not from bookings
+- **Outstanding** — what they still owe, after any referral discount
+- **Who invited them**, and **everyone they have invited**, with a tick against
+  the ones who actually travelled
+- Their reward history, their invite link, and the discount they can spend now
+- Every booking with its price, discount and payment state
+- Their payment receipts, reviewable in place
+- The full interaction timeline
 
 ## Schema notes
 

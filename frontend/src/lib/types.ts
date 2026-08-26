@@ -5,6 +5,8 @@ export type PaymentStatus = 'unpaid' | 'deposit' | 'paid'
 export type Segment = 'all' | 'past_clients' | 'never_booked' | 'tour_attendees'
 export type Language = 'en' | 'ru' | 'uz'
 export type ReceiptStatus = 'pending' | 'approved' | 'rejected'
+export type RewardStatus = 'pending' | 'earned' | 'used' | 'void'
+export type TransactionType = 'income' | 'expense'
 
 export interface Tour {
   id: number
@@ -78,12 +80,61 @@ export interface ClientBooking {
   payment_status: PaymentStatus
   amount_paid: string
   registered_at: string
+  price: string
+  discount_percent: string
+  price_due: string
+  tour_status: TourStatus | null
+}
+
+export interface ClientStats {
+  ltv: string
+  bookings: number
+  tours_completed: number
+  outstanding: string
+  first_booking_at: string | null
+  last_booking_at: string | null
+  avg_order: string
+}
+
+export interface InvitedClient {
+  id: number
+  name: string | null
+  status: ClientStatus
+  joined_at: string
+  bookings: number
+  travelled: boolean
+}
+
+export interface ReferralReward {
+  id: number
+  referrer_id: number
+  referrer_name: string | null
+  invitee_id: number
+  invitee_name: string | null
+  tour_name: string | null
+  percent: string
+  status: RewardStatus
+  earned_at: string | null
+  created_at: string
+}
+
+export interface ClientReferralInfo {
+  code: string | null
+  link: string | null
+  invited_by_id: number | null
+  invited_by_name: string | null
+  invited: InvitedClient[]
+  available_percent: string
+  rewards: ReferralReward[]
 }
 
 export interface ClientDetail {
   client: Client
   bookings: ClientBooking[]
   interactions: Interaction[]
+  stats: ClientStats
+  referral: ClientReferralInfo
+  receipts: Receipt[]
 }
 
 export interface SourceStat {
@@ -94,12 +145,34 @@ export interface SourceStat {
   revenue: string
 }
 
+export interface ActionItem {
+  kind: string
+  label: string
+  count: number
+  href: string
+}
+
+export interface MonthTotal {
+  month: string
+  income: string
+  expenses: string
+  net: string
+}
+
 export interface Dashboard {
+  revenue_this_month: string
+  revenue_last_month: string
+  revenue_change: number
+  expenses_this_month: string
+  net_this_month: string
+  outstanding: string
+  outstanding_bookings: number
   total_leads: number
   leads_this_week: number
   bookings_this_month: number
-  revenue: string
   conversion_rate: number
+  repeat_rate: number
+  actions: ActionItem[]
   leads_by_source: SourceStat[]
   upcoming_tours: {
     id: number
@@ -110,6 +183,8 @@ export interface Dashboard {
     spots_left: number
     status: TourStatus
   }[]
+  by_month: MonthTotal[]
+  revenue: string
 }
 
 export interface BroadcastPreview {
@@ -179,4 +254,66 @@ export interface Receipt {
   reviewed_at: string | null
   created_at: string
   photo_url: string
+}
+
+export interface Transaction {
+  id: number
+  type: TransactionType
+  category: string
+  amount: string
+  currency: string
+  occurred_on: string
+  description: string | null
+  tour_id: number | null
+  client_id: number | null
+  booking_id: number | null
+  receipt_id: number | null
+  created_by: string | null
+  created_at: string
+  tour_name: string | null
+  client_name: string | null
+}
+
+export interface CategoryTotal {
+  type: string
+  category: string
+  total: string
+  entries: number
+}
+
+export interface TourProfit {
+  tour_id: number
+  name: string
+  start_date: string
+  status: string
+  currency: string
+  booked: number
+  income: string
+  expenses: string
+  net: string
+}
+
+export interface ProfitAndLoss {
+  income: string
+  expenses: string
+  net: string
+  margin: number
+  entries: number
+  outstanding: string
+  outstanding_bookings: number
+  by_category: CategoryTotal[]
+  by_month: MonthTotal[]
+  by_tour: TourProfit[]
+}
+
+export interface ReferrerStat {
+  client_id: number
+  name: string | null
+  invited: number
+  travelled: number
+  revenue_from_invitees: string
+}
+
+export interface AppSettings {
+  referral_discount_percent: string
 }

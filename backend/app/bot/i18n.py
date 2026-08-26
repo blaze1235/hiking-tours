@@ -192,6 +192,7 @@ STRINGS: dict[str, dict[Language, str]] = {
             "/tours — browse open treks\n"
             "/mytours — your registrations\n"
             "/receipt — send a payment receipt\n"
+            "/invite — invite friends and get a discount\n"
             "/language — change language\n"
             "/help — this message\n\n"
             "Questions about a trek? Just message us here and we'll reply."
@@ -201,6 +202,7 @@ STRINGS: dict[str, dict[Language, str]] = {
             "/tours — открытые походы\n"
             "/mytours — ваши записи\n"
             "/receipt — отправить чек об оплате\n"
+            "/invite — пригласить друзей и получить скидку\n"
             "/language — сменить язык\n"
             "/help — это сообщение\n\n"
             "Вопросы по походу? Просто напишите нам здесь, и мы ответим."
@@ -210,6 +212,7 @@ STRINGS: dict[str, dict[Language, str]] = {
             "/tours — ochiq yurishlar\n"
             "/mytours — sizning yozuvlaringiz\n"
             "/receipt — to‘lov chekini yuborish\n"
+            "/invite — do‘stlarni taklif qiling va chegirma oling\n"
             "/language — tilni o‘zgartirish\n"
             "/help — shu xabar\n\n"
             "Yurish haqida savolingiz bormi? Shu yerga yozing, javob beramiz."
@@ -402,6 +405,103 @@ STRINGS: dict[str, dict[Language, str]] = {
         Language.ru: "🟡 Задаток за <b>{tour}</b> получен. Остаток — до выезда.",
         Language.uz: "🟡 <b>{tour}</b> uchun oldindan to‘lov olindi. Qolgani jo‘nashdan oldin.",
     },
+    # --- referrals ---------------------------------------------------------
+    "menu_invite": {
+        Language.en: "🎁 Invite & save",
+        Language.ru: "🎁 Пригласить и сэкономить",
+        Language.uz: "🎁 Taklif qiling va tejang",
+    },
+    "referral_page": {
+        Language.en: (
+            "🎁 <b>Invite friends, hike cheaper</b>\n\n"
+            "Share your personal link. When a friend joins through it and "
+            "actually comes on a trek, you get <b>{percent}% off</b> your next one.\n\n"
+            "🔗 <code>{link}</code>\n\n"
+            "👥 Invited: <b>{invited}</b>\n"
+            "📝 Booked, not yet travelled: <b>{booked}</b>\n"
+            "🏔 Travelled: <b>{travelled}</b>\n"
+            "💰 Your discount right now: <b>{available}%</b>"
+        ),
+        Language.ru: (
+            "🎁 <b>Приглашайте друзей — ходите дешевле</b>\n\n"
+            "Поделитесь своей ссылкой. Когда друг придёт по ней и реально "
+            "сходит в поход, вы получите <b>{percent}% скидки</b> на следующий.\n\n"
+            "🔗 <code>{link}</code>\n\n"
+            "👥 Приглашено: <b>{invited}</b>\n"
+            "📝 Записались, ещё не сходили: <b>{booked}</b>\n"
+            "🏔 Сходили: <b>{travelled}</b>\n"
+            "💰 Ваша скидка сейчас: <b>{available}%</b>"
+        ),
+        Language.uz: (
+            "🎁 <b>Do‘stlaringizni taklif qiling — arzonroq yuring</b>\n\n"
+            "Shaxsiy havolangizni ulashing. Do‘stingiz shu havola orqali kelib, "
+            "haqiqatan yurishga chiqsa, siz keyingisiga <b>{percent}% chegirma</b> "
+            "olasiz.\n\n"
+            "🔗 <code>{link}</code>\n\n"
+            "👥 Taklif qilingan: <b>{invited}</b>\n"
+            "📝 Yozilgan, hali bormagan: <b>{booked}</b>\n"
+            "🏔 Borgan: <b>{travelled}</b>\n"
+            "💰 Hozirgi chegirmangiz: <b>{available}%</b>"
+        ),
+    },
+    "referral_share": {
+        Language.en: (
+            "Come hiking with me! 🏔 Weekend treks across Uzbekistan — "
+            "mountains, lakes and a lot of tea. Sign up here:"
+        ),
+        Language.ru: (
+            "Пойдём в поход вместе! 🏔 Походы выходного дня по Узбекистану — "
+            "горы, озёра и много чая. Записывайся здесь:"
+        ),
+        Language.uz: (
+            "Yuring, birga yuramiz! 🏔 O‘zbekiston bo‘ylab dam olish kunlari "
+            "yurishlari — tog‘lar, ko‘llar va ko‘p choy. Shu yerda yoziling:"
+        ),
+    },
+    "btn_share_invite": {
+        Language.en: "📤 Share my link",
+        Language.ru: "📤 Поделиться ссылкой",
+        Language.uz: "📤 Havolani ulashish",
+    },
+    "referred_welcome": {
+        Language.en: "🎁 {name} invited you — welcome aboard!",
+        Language.ru: "🎁 {name} пригласил(а) вас — добро пожаловать!",
+        Language.uz: "🎁 Sizni {name} taklif qildi — xush kelibsiz!",
+    },
+    "discount_applied": {
+        Language.en: "🎁 Referral discount applied: <b>{percent}% off</b> — you pay {amount}",
+        Language.ru: "🎁 Применена скидка за приглашение: <b>{percent}%</b> — к оплате {amount}",
+        Language.uz: "🎁 Taklif chegirmasi qo‘llandi: <b>{percent}%</b> — to‘lovingiz {amount}",
+    },
+    # --- receipts sent without being asked ---------------------------------
+    "receipt_guessed": {
+        Language.en: (
+            "Thanks! We've filed this as your payment receipt for <b>{tour}</b>. "
+            "We'll confirm shortly."
+        ),
+        Language.ru: (
+            "Спасибо! Мы записали это как чек об оплате за <b>{tour}</b>. "
+            "Скоро подтвердим."
+        ),
+        Language.uz: (
+            "Rahmat! Buni <b>{tour}</b> uchun to‘lov cheki sifatida qabul qildik. "
+            "Tez orada tasdiqlaymiz."
+        ),
+    },
+    "photo_no_booking": {
+        Language.en: (
+            "Thanks for the photo! You have no unpaid bookings right now, so we've "
+            "just passed it to the team."
+        ),
+        Language.ru: (
+            "Спасибо за фото! Сейчас у вас нет неоплаченных записей, поэтому мы "
+            "просто передали его команде."
+        ),
+        Language.uz: (
+            "Rasm uchun rahmat! Hozir to‘lanmagan yozuvingiz yo‘q, shuning uchun "
+            "uni jamoaga uzatdik."
+        ),
+    },
     # --- announcements -----------------------------------------------------
     "announce_title": {
         Language.en: "📣 <b>New trek open for registration!</b>",
@@ -422,6 +522,7 @@ COMMAND_MENU: dict[Language, list[tuple[str, str]]] = {
         ("tours", "Browse open treks"),
         ("mytours", "Your registrations"),
         ("receipt", "Send a payment receipt"),
+        ("invite", "Invite friends, get a discount"),
         ("language", "Change language"),
         ("help", "How this bot works"),
     ],
@@ -429,6 +530,7 @@ COMMAND_MENU: dict[Language, list[tuple[str, str]]] = {
         ("tours", "Открытые походы"),
         ("mytours", "Ваши записи"),
         ("receipt", "Отправить чек об оплате"),
+        ("invite", "Пригласить друзей, получить скидку"),
         ("language", "Сменить язык"),
         ("help", "Как работает бот"),
     ],
@@ -436,6 +538,7 @@ COMMAND_MENU: dict[Language, list[tuple[str, str]]] = {
         ("tours", "Ochiq yurishlar"),
         ("mytours", "Sizning yozuvlaringiz"),
         ("receipt", "To‘lov chekini yuborish"),
+        ("invite", "Do‘stlarni taklif qilish, chegirma"),
         ("language", "Tilni o‘zgartirish"),
         ("help", "Bot qanday ishlaydi"),
     ],

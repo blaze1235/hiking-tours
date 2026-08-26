@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../lib/api'
+import ReceiptCard from '../components/ReceiptCard'
 import { LANGUAGE_LABEL, LANGUAGES, day, money, moment } from '../lib/format'
 import type { ClientDetail as Detail, ClientStatus, Language } from '../lib/types'
 
@@ -62,7 +63,7 @@ export default function ClientDetail() {
   if (error && !data) return <div className="error">{error}</div>
   if (!data) return <p className="muted">Loading…</p>
 
-  const { client, bookings, interactions } = data
+  const { client, bookings, interactions, stats, referral, receipts } = data
 
   return (
     <>
@@ -125,6 +126,136 @@ export default function ClientDetail() {
         </p>
       </div>
 
+      <div className="kpis">
+        <div className="kpi">
+          <div className="label">Lifetime value</div>
+          <div className="value">{money(stats.ltv)}</div>
+          <span className="muted small">{stats.tours_completed} trek(s) completed</span>
+        </div>
+        <div className="kpi">
+          <div className="label">Outstanding</div>
+          <div
+            className="value"
+            style={{ color: Number(stats.outstanding) > 0 ? 'var(--warn)' : undefined }}
+          >
+            {money(stats.outstanding)}
+          </div>
+        </div>
+        <div className="kpi">
+          <div className="label">Avg per trek</div>
+          <div className="value">{money(stats.avg_order)}</div>
+        </div>
+        <div className="kpi">
+          <div className="label">Invited</div>
+          <div className="value">{referral.invited.length}</div>
+          <span className="muted small">
+            {referral.invited.filter((i) => i.travelled).length} travelled
+          </span>
+        </div>
+        <div className="kpi">
+          <div className="label">Discount available</div>
+          <div className="value">{Number(referral.available_percent)}%</div>
+        </div>
+      </div>
+
+      <div className="card">
+        <h2>Referrals</h2>
+        <p className="small" style={{ marginTop: 0 }}>
+          <strong>Invited by:</strong>{' '}
+          {referral.invited_by_id ? (
+            <Link to={`/clients/${referral.invited_by_id}`}>
+              {referral.invited_by_name ?? `Client #${referral.invited_by_id}`}
+            </Link>
+          ) : (
+            <span className="muted">nobody — came in on their own</span>
+          )}
+        </p>
+        {referral.link && (
+          <p className="small">
+            <strong>Their link:</strong> <code>{referral.link}</code>
+          </p>
+        )}
+
+        {referral.invited.length === 0 ? (
+          <p className="muted small" style={{ marginBottom: 0 }}>
+            They have not invited anyone yet.
+          </p>
+        ) : (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Invited</th>
+                  <th>Joined</th>
+                  <th>Status</th>
+                  <th>Bookings</th>
+                  <th>Travelled</th>
+                </tr>
+              </thead>
+              <tbody>
+                {referral.invited.map((person) => (
+                  <tr key={person.id}>
+                    <td>
+                      <Link to={`/clients/${person.id}`}>
+                        {person.name ?? `Client #${person.id}`}
+                      </Link>
+                    </td>
+                    <td className="small">{day(person.joined_at)}</td>
+                    <td>
+                      <span className={`badge ${person.status}`}>{person.status}</span>
+                    </td>
+                    <td>{person.bookings}</td>
+                    <td>{person.travelled ? '✅' : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {referral.rewards.length > 0 && (
+          <>
+            <h2 style={{ marginTop: 18 }}>Reward history</h2>
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>From</th>
+                    <th>Tour</th>
+                    <th>Discount</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {referral.rewards.map((reward) => (
+                    <tr key={reward.id}>
+                      <td className="small">{reward.invitee_name ?? `#${reward.invitee_id}`}</td>
+                      <td className="small">{reward.tour_name ?? '—'}</td>
+                      <td>{Number(reward.percent)}%</td>
+                      <td>
+                        <span
+                          className={`badge ${
+                            reward.status === 'earned'
+                              ? 'paid'
+                              : reward.status === 'void'
+                                ? 'cancelled'
+                                : reward.status === 'used'
+                                  ? 'open'
+                                  : 'deposit'
+                          }`}
+                        >
+                          {reward.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </div>
+
       <div className="card">
         <h2>Notes</h2>
         <textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
@@ -147,6 +278,7 @@ export default function ClientDetail() {
                 <tr>
                   <th>Tour</th>
                   <th>Date</th>
+                  <th>Price</th>
                   <th>Payment</th>
                   <th>Paid</th>
                   <th>Registered</th>
@@ -159,6 +291,14 @@ export default function ClientDetail() {
                       <Link to={`/tours/${booking.tour_id}`}>{booking.tour_name}</Link>
                     </td>
                     <td>{day(booking.start_date)}</td>
+                    <td className="small">
+                      {money(booking.price_due)}
+                      {Number(booking.discount_percent) > 0 && (
+                        <div className="muted small">
+                          {Number(booking.discount_percent)}% referral discount
+                        </div>
+                      )}
+                    </td>
                     <td>
                       <span className={`badge ${booking.payment_status}`}>
                         {booking.payment_status}
@@ -173,6 +313,22 @@ export default function ClientDetail() {
           </div>
         )}
       </div>
+
+      <div className="card">
+        <h2>Payment receipts ({receipts.length})</h2>
+        {receipts.length === 0 ? (
+          <p className="muted small" style={{ margin: 0 }}>
+            They have not sent any receipts.
+          </p>
+        ) : (
+          <p className="muted small" style={{ margin: 0 }}>
+            {receipts.filter((r) => r.status === 'pending').length} waiting for review.
+          </p>
+        )}
+      </div>
+      {receipts.map((receipt) => (
+        <ReceiptCard key={receipt.id} receipt={receipt} onDecided={load} />
+      ))}
 
       <div className="card">
         <h2>Timeline</h2>

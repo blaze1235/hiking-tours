@@ -71,6 +71,20 @@ class ReceiptStatus(str, enum.Enum):
     rejected = "rejected"
 
 
+class RewardStatus(str, enum.Enum):
+    """A referral reward's life: earned once the invitee actually travels."""
+
+    pending = "pending"   # invitee booked, has not travelled yet
+    earned = "earned"     # invitee completed a tour — the discount is live
+    used = "used"         # spent on one of the referrer's own bookings
+    void = "void"         # invitee cancelled or was removed
+
+
+class TransactionType(str, enum.Enum):
+    income = "income"
+    expense = "expense"
+
+
 class BroadcastSegment(str, enum.Enum):
     all = "all"
     past_clients = "past_clients"
@@ -107,8 +121,23 @@ class Client(Base):
     )
     notes: Mapped[str | None] = mapped_column(Text)
 
+    # --- referrals ---------------------------------------------------------
+    # Their own shareable code, and who brought them in (set once, on signup).
+    referral_code: Mapped[str | None] = mapped_column(String(16), unique=True, index=True)
+    referred_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("clients.id", ondelete="SET NULL"), index=True
+    )
+
     bookings: Mapped[list["Booking"]] = relationship(
         back_populates="client", cascade="all, delete-orphan"
+    )
+    # Self-referential: remote_side marks the "one" end, so SQLAlchemy knows
+    # which side of clients.referred_by_id -> clients.id is the parent.
+    referred_by: Mapped["Client | None"] = relationship(
+        "Client", remote_side="Client.id", back_populates="referrals"
+    )
+    referrals: Mapped[list["Client"]] = relationship(
+        "Client", back_populates="referred_by", viewonly=False
     )
     interactions: Mapped[list["Interaction"]] = relationship(
         back_populates="client", cascade="all, delete-orphan"
@@ -197,12 +226,32 @@ class Booking(Base):
         _enum(PaymentStatus, "payment_status"), default=PaymentStatus.unpaid
     )
     amount_paid: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
+    # Referral discount locked in at booking time, so later rate changes never
+    # rewrite what a client was already promised.
+    discount_percent: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2), default=0, server_default="0"
+    )
     registered_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
 
+    @property
+    def price_due(self) -> Decimal:
+        """What this client actually owes, after any referral discount."""
+        price = self.tour.price if self.tour is not None else Decimal(0)
+        if not self.discount_percent:
+            return price
+        return (price * (Decimal(100) - self.discount_percent) / Decimal(100)).quantize(
+            Decimal("1")
+        )
+
+    @property
+    def discount_amount(self) -> Decimal:
+        price = self.tour.price if self.tour is not None else Decimal(0)
+        return price - self.price_due
+
     client: Mapped[Client] = relationship(back_populates="bookings")
-    tour: Mapped[Tour] = relationship(back_populates="bookings")
+    tour: Mapped[Tour] = relationship(back_populates="bookings", lazy="selectin")
     receipts: Mapped[list["PaymentReceipt"]] = relationship(
         back_populates="booking", cascade="all, delete-orphan"
     )
@@ -318,3 +367,89 @@ class TourImage(Base):
     )
 
     tour: Mapped["Tour"] = relationship(back_populates="images")
+
+
+class Setting(Base):
+    """Small key/value store for admin-tunable numbers, e.g. the referral rate."""
+
+    __tablename__ = "settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class ReferralReward(Base):
+    """One row per invited client who booked.
+
+    Created `pending` on the invitee's booking and only flipped to `earned` once
+    they have actually travelled — that is the rule the business asked for.
+    """
+
+    __tablename__ = "referral_rewards"
+    __table_args__ = (
+        UniqueConstraint("invitee_booking_id", name="uq_reward_per_invitee_booking"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    referrer_id: Mapped[int] = mapped_column(
+        ForeignKey("clients.id", ondelete="CASCADE"), index=True
+    )
+    invitee_id: Mapped[int] = mapped_column(
+        ForeignKey("clients.id", ondelete="CASCADE"), index=True
+    )
+    invitee_booking_id: Mapped[int] = mapped_column(
+        ForeignKey("bookings.id", ondelete="CASCADE"), index=True
+    )
+    percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=0)
+    status: Mapped[RewardStatus] = mapped_column(
+        _enum(RewardStatus, "reward_status"), default=RewardStatus.pending, index=True
+    )
+    earned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    used_on_booking_id: Mapped[int | None] = mapped_column(
+        ForeignKey("bookings.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    referrer: Mapped["Client"] = relationship(foreign_keys=[referrer_id], lazy="selectin")
+    invitee: Mapped["Client"] = relationship(foreign_keys=[invitee_id], lazy="selectin")
+
+
+class Transaction(Base):
+    """Every movement of money, income and expense alike, in one ledger.
+
+    Payments write a row automatically when a receipt is approved; costs are
+    entered by hand. The P&L is built entirely from this table.
+    """
+
+    __tablename__ = "transactions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    type: Mapped[TransactionType] = mapped_column(
+        _enum(TransactionType, "transaction_type"), index=True
+    )
+    category: Mapped[str] = mapped_column(String(60), index=True)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    currency: Mapped[str] = mapped_column(String(8), default="UZS")
+    occurred_on: Mapped[date] = mapped_column(Date, index=True)
+    description: Mapped[str | None] = mapped_column(Text)
+
+    tour_id: Mapped[int | None] = mapped_column(
+        ForeignKey("tours.id", ondelete="SET NULL"), index=True
+    )
+    client_id: Mapped[int | None] = mapped_column(
+        ForeignKey("clients.id", ondelete="SET NULL"), index=True
+    )
+    booking_id: Mapped[int | None] = mapped_column(ForeignKey("bookings.id", ondelete="SET NULL"))
+    receipt_id: Mapped[int | None] = mapped_column(
+        ForeignKey("payment_receipts.id", ondelete="SET NULL"), unique=True
+    )
+
+    created_by: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

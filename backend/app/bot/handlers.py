@@ -31,6 +31,8 @@ from app.models import (
 )
 from app.services import clients as client_service
 from app.services import receipts as receipt_service
+from app.services import referrals as referral_service
+from app.services import settings_store
 from app.services import tours as tour_service
 
 log = logging.getLogger(__name__)
@@ -91,7 +93,10 @@ async def _start_onboarding(message: Message, state: FSMContext, lang: Language)
 @router.message(CommandStart())
 async def cmd_start(message: Message, command: CommandObject, state: FSMContext) -> None:
     await state.clear()
-    source = clean_source(command.args)
+    referral_code = referral_service.code_from_payload(command.args)
+    # A ref_ link is an invite, not a marketing campaign, so it should not
+    # overwrite the attribution source with a meaningless label.
+    source = "referral" if referral_code else clean_source(command.args)
 
     async with SessionLocal() as session:
         client, created = await client_service.get_or_create(
@@ -101,6 +106,10 @@ async def cmd_start(message: Message, command: CommandObject, state: FSMContext)
             source=source,
             language=guess_language(message.from_user.language_code),
         )
+
+        referrer = None
+        if created and referral_code:
+            referrer = await referral_service.attach_referrer(session, client, referral_code)
         await client_service.log(
             session,
             client.id,
@@ -110,6 +119,11 @@ async def cmd_start(message: Message, command: CommandObject, state: FSMContext)
         lang = client.language
         needs_onboarding = not (client.full_name and client.phone)
         await session.commit()
+
+        if referrer is not None:
+            await message.answer(
+                t("referred_welcome", client.language, name=referrer.full_name or "A friend")
+            )
 
         # First contact always picks a language before anything else is said.
         if created:
@@ -327,7 +341,8 @@ async def register(callback: CallbackQuery, state: FSMContext) -> None:
             await callback.answer(t("tour_full", lang), show_alert=True)
             return
 
-        session.add(Booking(client_id=client.id, tour_id=tour.id))
+        booking = Booking(client_id=client.id, tour_id=tour.id)
+        session.add(booking)
         try:
             await session.flush()
         except IntegrityError:
@@ -341,11 +356,17 @@ async def register(callback: CallbackQuery, state: FSMContext) -> None:
             await callback.answer(t("tour_full", lang), show_alert=True)
             return
 
+        # Spend any referral discount they have earned, locking the rate in.
+        discount = await referral_service.spend(session, client.id, booking)
+        # Their own referrer now has a pending reward riding on this trip.
+        await referral_service.on_booking(session, booking)
+
         await client_service.log(
             session,
             client.id,
             InteractionType.booking,
-            f"Registered for #{tour.id} {tour.name} ({tour.start_date})",
+            f"Registered for #{tour.id} {tour.name} ({tour.start_date})"
+            + (f" with {discount}% referral discount" if discount else ""),
         )
         new_status = (
             ClientStatus.repeat
@@ -356,9 +377,17 @@ async def register(callback: CallbackQuery, state: FSMContext) -> None:
         await tour_service.sync_full_status(session, tour.id)
         await session.commit()
 
-        confirmation = texts.booking_confirmation(tour, lang)
+        confirmation = texts.booking_confirmation(tour, lang, discount_percent=discount)
+        booking_id = booking.id
 
     await callback.message.answer(confirmation, reply_markup=kb.main_menu(lang))
+    # Booking and paying should be one continuous motion, so offer the receipt
+    # button immediately rather than making them find the menu.
+    await callback.message.answer(
+        t("receipt_send_photo", lang), reply_markup=kb.pay_now(booking_id, lang)
+    )
+    await state.set_state(Receipt.photo)
+    await state.update_data(booking_id=booking_id)
     await callback.answer(t("registered_toast", lang))
 
 
@@ -458,6 +487,8 @@ async def menu_button(message: Message, state: FSMContext) -> None:
         await cmd_mytours(message)
     elif action == "menu_receipt":
         await start_receipt(message, state)
+    elif action == "menu_invite":
+        await cmd_invite(message)
     elif action == "menu_language":
         await cmd_language(message)
     else:
@@ -502,6 +533,9 @@ async def start_receipt(message: Message, state: FSMContext) -> None:
 @router.callback_query(F.data.startswith(f"{kb.RECEIPT_FOR}:"))
 async def receipt_for_booking(callback: CallbackQuery, state: FSMContext) -> None:
     booking_id = int(callback.data.split(":")[1])
+    data = await state.get_data()
+    stashed_file = data.get("file_id")
+
     async with SessionLocal() as session:
         client = await client_service.get_by_telegram_id(session, callback.from_user.id)
         booking = await session.get(Booking, booking_id)
@@ -510,6 +544,30 @@ async def receipt_for_booking(callback: CallbackQuery, state: FSMContext) -> Non
             await callback.answer()
             return
         lang = client.language
+
+        # They already sent the photo and we only asked which trek it pays for,
+        # so file it now instead of asking for the same photo twice.
+        if stashed_file:
+            tour = await session.get(Tour, booking.tour_id)
+            receipt = await receipt_service.record(
+                session,
+                booking,
+                file_id=stashed_file,
+                unique_id=data.get("unique_id"),
+                caption=None,
+            )
+            receipt_id = receipt.id
+            summary = _receipt_summary(client, tour, booking, None)
+            tour_name = tour.name
+            await session.commit()
+            await state.clear()
+
+            await callback.message.answer(
+                t("receipt_received", lang, tour=tour_name), reply_markup=kb.main_menu(lang)
+            )
+            await callback.answer()
+            await _notify_admins(stashed_file, summary, receipt_id)
+            return
 
     await state.set_state(Receipt.photo)
     await state.update_data(booking_id=booking_id)
@@ -541,16 +599,7 @@ async def receipt_photo(message: Message, state: FSMContext) -> None:
         )
         lang = client.language
         receipt_id = receipt.id
-        summary = (
-            f"🧾 <b>New payment receipt</b>\n\n"
-            f"👤 {client.full_name or client.telegram_id}"
-            f"{' @' + client.username if client.username else ''}\n"
-            f"📞 {client.phone or '—'}\n"
-            f"🏔 {tour.name} · {tour.start_date:%d %b %Y}\n"
-            f"💰 Price: {tour.price:,.0f} {tour.currency}"
-        )
-        if message.caption:
-            summary += f"\n💬 {message.caption}"
+        summary = _receipt_summary(client, tour, booking, message.caption)
         await session.commit()
 
     await message.answer(
@@ -564,6 +613,27 @@ async def receipt_photo_retry(message: Message) -> None:
     async with SessionLocal() as session:
         lang = await _lang(session, message.from_user.id)
     await message.answer(t("receipt_photo_only", lang))
+
+
+def _receipt_summary(client, tour, booking, caption: str | None) -> str:
+    """The card an admin sees in Telegram alongside the photo."""
+    lines = [
+        "🧾 <b>New payment receipt</b>",
+        "",
+        f"👤 {client.full_name or client.telegram_id}"
+        + (f" @{client.username}" if client.username else ""),
+        f"📞 {client.phone or '—'}",
+        f"🏔 {tour.name} · {tour.start_date:%d %b %Y}",
+        f"💰 Price: {tour.price:,.0f} {tour.currency}",
+    ]
+    if booking.discount_percent:
+        lines.append(
+            f"🎁 Referral discount {booking.discount_percent:g}% "
+            f"→ due {booking.price_due:,.0f} {tour.currency}"
+        )
+    if caption:
+        lines.append(f"💬 {caption}")
+    return "\n".join(lines)
 
 
 async def _notify_admins(file_id: str, caption: str, receipt_id: int) -> None:
@@ -700,6 +770,100 @@ async def review_receipt(callback: CallbackQuery) -> None:
     except Exception:  # noqa: BLE001 - caption edit is cosmetic
         pass
     await callback.answer(verdict)
+
+
+# --- referrals -------------------------------------------------------------
+@router.message(Command("invite"))
+async def cmd_invite(message: Message) -> None:
+    async with SessionLocal() as session:
+        client, _ = await client_service.get_or_create(
+            session,
+            telegram_id=message.from_user.id,
+            username=message.from_user.username,
+            source="direct",
+            language=guess_language(message.from_user.language_code),
+        )
+        lang = client.language
+        code = await referral_service.ensure_code(session, client)
+        stats = await referral_service.summary(session, client.id)
+        percent = await settings_store.referral_percent(session)
+        await session.commit()
+
+    link = referral_service.link_for(code)
+    await message.answer(
+        t(
+            "referral_page",
+            lang,
+            percent=texts.percent(percent),
+            link=link,
+            invited=stats["invited"],
+            booked=stats["booked"],
+            travelled=stats["travelled"],
+            available=texts.percent(stats["available_percent"]),
+        ),
+        reply_markup=kb.share_invite(link, t("referral_share", lang), lang),
+    )
+
+
+# --- a photo sent at any moment is treated as a receipt --------------------
+@router.message(F.photo)
+async def stray_photo(message: Message, state: FSMContext) -> None:
+    """Clients send the receipt the second they have paid, not when we ask.
+
+    Rather than ignoring a photo that arrives outside the receipt flow, attach
+    it to their nearest unpaid booking. Only when there is genuine ambiguity do
+    we ask which trek it is for.
+    """
+    await state.clear()
+    photo = message.photo[-1]
+
+    async with SessionLocal() as session:
+        client = await client_service.get_by_telegram_id(session, message.from_user.id)
+        if client is None:
+            await message.answer(t("something_wrong", DEFAULT))
+            return
+        lang = client.language
+        pending = await receipt_service.unpaid_bookings(session, client.id)
+
+        if not pending:
+            # Still log it — the team may want to see whatever they sent.
+            await client_service.log(
+                session, client.id, InteractionType.message, "Sent a photo (no unpaid booking)"
+            )
+            await session.commit()
+            await message.answer(t("photo_no_booking", lang), reply_markup=kb.main_menu(lang))
+            return
+
+        if len(pending) > 1:
+            rows = [
+                (booking.id, f"{tour.name} · {texts.short_date(tour.start_date, lang)}")
+                for booking, tour in pending
+            ]
+            await state.set_state(Receipt.photo)
+            await state.update_data(file_id=photo.file_id, unique_id=photo.file_unique_id)
+            await message.answer(
+                t("receipt_which_booking", lang),
+                reply_markup=kb.receipt_booking_picker(rows, lang),
+            )
+            return
+
+        booking, tour = pending[0]
+        receipt = await receipt_service.record(
+            session,
+            booking,
+            file_id=photo.file_id,
+            unique_id=photo.file_unique_id,
+            caption=message.caption,
+        )
+        receipt_id = receipt.id
+        summary = _receipt_summary(client, tour, booking, message.caption)
+        tour_name = tour.name
+        await session.commit()
+
+    await message.answer(
+        t("receipt_guessed", lang, tour=tour_name), reply_markup=kb.main_menu(lang)
+    )
+    await _notify_admins(photo.file_id, summary, receipt_id)
 
 
 # --- catch-all: keep the CRM history complete ------------------------------

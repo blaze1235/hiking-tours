@@ -35,6 +35,14 @@ def money(amount, currency: str) -> str:
     return f"{amount:,.0f} {currency}"
 
 
+def percent(value) -> str:
+    """10.00 -> "10", 12.50 -> "12.5". Trailing zeros read like a bug."""
+    from decimal import Decimal
+
+    number = Decimal(value or 0).normalize()
+    return f"{number:f}"
+
+
 def difficulty(tour: Tour, lang: Language) -> str:
     emoji = DIFFICULTY_EMOJI.get(tour.difficulty.value, "")
     return f"{emoji} {t(tour.difficulty.value, lang)}".strip()
@@ -64,8 +72,15 @@ def tour_card(tour: Tour, spots_left: int, lang: Language) -> str:
     return "\n".join(lines)
 
 
-def booking_confirmation(tour: Tour, lang: Language) -> str:
-    amount = money(tour.price, tour.currency)
+def booking_confirmation(tour: Tour, lang: Language, discount_percent=0) -> str:
+    from decimal import Decimal
+
+    rate = Decimal(discount_percent or 0)
+    due = tour.price
+    if rate:
+        due = (tour.price * (Decimal(100) - rate) / Decimal(100)).quantize(Decimal("1"))
+    amount = money(due, tour.currency)
+
     lines = [
         t("confirmed_title", lang),
         "",
@@ -73,6 +88,8 @@ def booking_confirmation(tour: Tour, lang: Language) -> str:
         f"📅 {long_date(tour.start_date, lang)}",
         f"💰 {amount}",
     ]
+    if rate:
+        lines.append(t("discount_applied", lang, percent=percent(rate), amount=amount))
     if tour.resolved_meeting_point:
         lines += ["", f"📍 <b>{t('meeting_point', lang)}</b>\n{escape(tour.resolved_meeting_point)}"]
     if tour.what_to_bring:

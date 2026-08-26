@@ -77,9 +77,13 @@ async def clean_tables():
     async with SessionLocal() as session:
         await session.execute(
             text(
-                "TRUNCATE payment_receipts, tour_images, bookings, interactions, "
-                "broadcasts, clients, tours, meeting_points, tracking_links, "
-                "admin_users RESTART IDENTITY CASCADE"
+                # settings included: a test that changes the referral rate must
+                # not leak that rate into the next test. Cleared means the
+                # service falls back to its documented default.
+                "TRUNCATE transactions, referral_rewards, payment_receipts, "
+                "tour_images, bookings, interactions, broadcasts, clients, tours, "
+                "meeting_points, tracking_links, settings, admin_users "
+                "RESTART IDENTITY CASCADE"
             )
         )
         await session.commit()
