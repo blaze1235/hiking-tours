@@ -135,6 +135,12 @@ async def dashboard(session: SessionDep, admin: AdminDep) -> DashboardOut:
         )
         or 0
     )
+    blocked_clients = (
+        await session.scalar(
+            select(func.count(Client.id)).where(Client.bot_blocked.is_(True))
+        )
+        or 0
+    )
 
     actions: list[ActionItem] = []
     if pending_receipts:
@@ -162,6 +168,15 @@ async def dashboard(session: SessionDep, admin: AdminDep) -> DashboardOut:
                 label="unpaid booking(s) on treks leaving within a week",
                 count=int(unpaid_soon),
                 href="#/tours",
+            )
+        )
+    if blocked_clients:
+        actions.append(
+            ActionItem(
+                kind="blocked",
+                label="client(s) have blocked the bot — they get no announcements",
+                count=int(blocked_clients),
+                href="#/clients?blocked=1",
             )
         )
     if draft_tours:

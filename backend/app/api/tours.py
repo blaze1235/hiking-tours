@@ -48,6 +48,12 @@ def _out(row: dict) -> TourOut:
             "spots_left": int(row["spots_left"]),
             "resolved_meeting_point": tour.resolved_meeting_point,
             "destination_name": tour.destination.name if tour.destination else None,
+            # What clients actually read, and whether it came from the
+            # destination — the admin needs to see both to edit confidently.
+            "resolved_route_description": tour.localised_route(DEFAULT),
+            "resolved_what_to_bring": tour.localised_what_to_bring(DEFAULT),
+            "route_inherited": not tour.route_description and tour.destination is not None,
+            "bring_inherited": not tour.what_to_bring and tour.destination is not None,
         }
     )
 
@@ -300,14 +306,19 @@ async def announce_preview(
 ) -> BroadcastPreviewOut:
     row = await _load(session, tour_id)
     recipients = await broadcast_service.resolve_segment(session, payload.segment, tour_id)
-    override = payload.message.strip() if payload.message and payload.message.strip() else None
-    variants = _localised(row)
+    written = {Language(code): text for code, text in payload.per_language().items()}
+    variants = written or _localised(row)
     return BroadcastPreviewOut(
         segment=payload.segment,
         recipients=len(recipients),
-        message=override or variants[DEFAULT],
-        # None when the admin overrode the copy — one text goes to everyone then.
-        variants=None if override else {lang.value: text for lang, text in variants.items()},
+        message=broadcast_service.pick(variants, "", DEFAULT),
+        variants={
+            lang.value: broadcast_service.pick(variants, "", lang) for lang in LANGS
+        },
+        by_language=await broadcast_service.language_breakdown(
+            session, payload.segment, tour_id
+        ),
+        blocked=sum(1 for person in recipients if person.bot_blocked),
     )
 
 
@@ -317,15 +328,15 @@ async def announce(
 ) -> BroadcastResultOut:
     """Only ever reached from an explicit admin confirm click in the dashboard."""
     row = await _load(session, tour_id)
-    override = payload.message.strip() if payload.message and payload.message.strip() else None
-    variants = _localised(row)
+    written = {Language(code): text for code, text in payload.per_language().items()}
+    variants = written or _localised(row)
     record = await broadcast_service.send(
         session,
         payload.segment,
-        override or variants[DEFAULT],
+        broadcast_service.pick(variants, "", DEFAULT),
         tour_id=tour_id if payload.segment is BroadcastSegment.tour_attendees else None,
         register_button_tour_id=tour_id,
-        per_language=None if override else variants,
+        per_language=variants,
     )
     await session.commit()
     return BroadcastResultOut(
@@ -333,6 +344,7 @@ async def announce(
         recipients=record.recipients,
         delivered=record.delivered,
         failed=record.failed,
+        blocked=record.blocked,
     )
 
 

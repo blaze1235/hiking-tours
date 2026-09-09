@@ -30,6 +30,10 @@ export interface Tour {
   spots_left: number
   /** What the bot shows: the saved point, or the free-text fallback. */
   resolved_meeting_point: string | null
+  resolved_route_description: string | null
+  resolved_what_to_bring: string | null
+  route_inherited: boolean
+  bring_inherited: boolean
 }
 
 export interface MeetingPoint {
@@ -69,6 +73,8 @@ export interface Client {
   first_contact_at: string
   last_activity_at: string
   notes: string | null
+  bot_blocked: boolean
+  bot_blocked_at: string | null
   bookings_count: number
 }
 
@@ -199,8 +205,9 @@ export interface BroadcastPreview {
   segment: Segment
   recipients: number
   message: string
-  /** Per-language renderings; null when one text goes to everyone. */
   variants: Record<string, string> | null
+  by_language: Record<string, number>
+  blocked: number
 }
 
 export interface BroadcastResult {
@@ -208,6 +215,7 @@ export interface BroadcastResult {
   recipients: number
   delivered: number
   failed: number
+  blocked: number
 }
 
 export interface BroadcastLog {
@@ -215,9 +223,12 @@ export interface BroadcastLog {
   segment: Segment
   tour_id: number | null
   message: string
+  message_ru: string | null
+  message_uz: string | null
   recipients: number
   delivered: number
   failed: number
+  blocked: number
   created_at: string
 }
 

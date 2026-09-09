@@ -60,7 +60,10 @@ export default function AnnounceDialog({ tourId, tourName, onClose }: Props) {
         <>
           <div className="notice">
             Sent to {result.delivered} of {result.recipients} clients
-            {result.failed > 0 && ` — ${result.failed} could not be reached (bot blocked).`}
+            {result.blocked > 0 && ` — ${result.blocked} have blocked the bot`}
+            {result.failed > result.blocked &&
+              ` — ${result.failed - result.blocked} other failure(s)`}
+            .
           </div>
           <button className="primary" onClick={onClose}>
             Done
@@ -107,6 +110,14 @@ export default function AnnounceDialog({ tourId, tourName, onClose }: Props) {
                 ? ((preview.variants?.[previewLang] ?? preview.message).replace(/<[^>]+>/g, ''))
                 : 'Loading preview…'}
             </div>
+            {preview?.by_language && (
+              <p className="muted small" style={{ margin: '6px 0 0' }}>
+                {LANGUAGES.map((l) => `${LANGUAGE_LABEL[l]} ${preview.by_language[l] ?? 0}`).join(
+                  ' · ',
+                )}
+                {preview.blocked > 0 && ` · ${preview.blocked} blocked the bot`}
+              </p>
+            )}
           </div>
 
           <div className="row">

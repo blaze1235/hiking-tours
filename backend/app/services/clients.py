@@ -26,6 +26,13 @@ async def get_or_create(
         client.last_activity_at = datetime.now(timezone.utc)
         if username and client.username != username:
             client.username = username
+        # Any message proves the bot is not blocked any more.
+        if client.bot_blocked:
+            client.bot_blocked = False
+            client.bot_blocked_at = None
+            await log(
+                session, client.id, InteractionType.status_change, "Unblocked the bot"
+            )
         # source is deliberately not updated — first touch owns the attribution.
         await session.flush()
         return client, False

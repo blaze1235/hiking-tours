@@ -16,6 +16,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
     func,
     true,
 )
@@ -132,6 +133,13 @@ class Client(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     notes: Mapped[str | None] = mapped_column(Text)
+
+    # Set when Telegram tells us a send was refused because the client blocked
+    # the bot. Cleared the moment they talk to us again.
+    bot_blocked: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), index=True
+    )
+    bot_blocked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # --- referrals ---------------------------------------------------------
     # Their own shareable code, and who brought them in (set once, on signup).
@@ -414,9 +422,14 @@ class Broadcast(Base):
     segment: Mapped[BroadcastSegment] = mapped_column(_enum(BroadcastSegment, "broadcast_segment"))
     tour_id: Mapped[int | None] = mapped_column(ForeignKey("tours.id", ondelete="SET NULL"))
     message: Mapped[str] = mapped_column(Text)
+    # What each language actually received, so the history is not a lie about
+    # the English copy being the only thing that went out.
+    message_ru: Mapped[str | None] = mapped_column(Text)
+    message_uz: Mapped[str | None] = mapped_column(Text)
     recipients: Mapped[int] = mapped_column(Integer, default=0)
     delivered: Mapped[int] = mapped_column(Integer, default=0)
     failed: Mapped[int] = mapped_column(Integer, default=0)
+    blocked: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

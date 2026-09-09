@@ -111,8 +111,10 @@ export default function TourForm({ initial, submitLabel, busy, onSubmit, onCance
       ...current,
       destination_id: destination.id,
       name: current.name || destination.name,
-      route_description: current.route_description || destination.route_description || '',
-      what_to_bring: current.what_to_bring || destination.what_to_bring || '',
+      // Deliberately NOT copying the destination's route or kit list. Copying
+      // the English text pinned every tour to English, because a tour's own
+      // text always wins over the destination's translations. Left blank, the
+      // tour inherits all three languages.
       difficulty: destination.difficulty,
       // A zero/blank field is a default nobody chose, so the destination may
       // fill it. Anything the admin actually typed is left alone.
@@ -135,6 +137,9 @@ export default function TourForm({ initial, submitLabel, busy, onSubmit, onCance
   function set<K extends keyof TourFormValues>(key: K, value: TourFormValues[K]) {
     setValues((current) => ({ ...current, [key]: value }))
   }
+
+  // The destination this tour inherits its wording from, if any.
+  const inherited = destinations.find((d) => d.id === values.destination_id) ?? null
 
   return (
     <form
@@ -265,8 +270,21 @@ export default function TourForm({ initial, submitLabel, busy, onSubmit, onCance
 
       <div className="field">
         <label htmlFor="tour-route">Route description</label>
+        {inherited && !values.route_description && (
+          <div className="inherited">
+            <div className="muted small">
+              Inherited from <strong>{inherited.name}</strong>, in all three languages:
+            </div>
+            {inherited.route_description}
+          </div>
+        )}
         <textarea
           id="tour-route"
+          placeholder={
+            inherited
+              ? 'Leave blank to use the destination text above — typing here overrides it for this tour, in English only.'
+              : 'What clients see in the bot.'
+          }
           value={values.route_description}
           onChange={(e) => set('route_description', e.target.value)}
         />
@@ -306,9 +324,22 @@ export default function TourForm({ initial, submitLabel, busy, onSubmit, onCance
       </div>
       <div className="field">
         <label htmlFor="tour-bring">What to bring</label>
+        {inherited && !values.what_to_bring && (
+          <div className="inherited">
+            <div className="muted small">
+              Inherited from <strong>{inherited.name}</strong>, in all three languages:
+            </div>
+            {inherited.what_to_bring}
+          </div>
+        )}
         <textarea
           id="tour-bring"
           style={{ minHeight: 60 }}
+          placeholder={
+            inherited
+              ? 'Leave blank to use the destination text above.'
+              : 'Boots, water, lunch…'
+          }
           value={values.what_to_bring}
           onChange={(e) => set('what_to_bring', e.target.value)}
         />

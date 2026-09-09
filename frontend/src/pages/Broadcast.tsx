@@ -5,10 +5,19 @@ import type { BroadcastLog, BroadcastPreview, BroadcastResult, Segment, Tour } f
 
 const SEGMENTS: Segment[] = ['all', 'past_clients', 'never_booked', 'tour_attendees']
 
+type Lang = 'en' | 'ru' | 'uz'
+
+const LANG_TABS: { key: Lang; label: string }[] = [
+  { key: 'uz', label: '🇺🇿 O‘zbekcha' },
+  { key: 'ru', label: '🇷🇺 Русский' },
+  { key: 'en', label: '🇬🇧 English' },
+]
+
 export default function Broadcast() {
   const [segment, setSegment] = useState<Segment>('all')
   const [tourId, setTourId] = useState<number | ''>('')
-  const [message, setMessage] = useState('')
+  const [drafts, setDrafts] = useState<Record<Lang, string>>({ en: '', ru: '', uz: '' })
+  const [tab, setTab] = useState<Lang>('uz')
   const [withButton, setWithButton] = useState(false)
   const [tours, setTours] = useState<Tour[]>([])
   const [logs, setLogs] = useState<BroadcastLog[]>([])
@@ -28,10 +37,14 @@ export default function Broadcast() {
 
   const body = () => ({
     segment,
-    message,
+    message: drafts.en || null,
+    message_ru: drafts.ru || null,
+    message_uz: drafts.uz || null,
     tour_id: tourId === '' ? null : Number(tourId),
     include_register_button: withButton && tourId !== '',
   })
+
+  const written = (Object.keys(drafts) as Lang[]).filter((l) => drafts[l].trim())
 
   async function loadPreview() {
     setError('')
@@ -50,7 +63,7 @@ export default function Broadcast() {
     try {
       setResult(await api.post<BroadcastResult>('/api/broadcasts', body()))
       setPreview(null)
-      setMessage('')
+      setDrafts({ en: '', ru: '', uz: '' })
       await refreshLogs()
     } catch (err) {
       setError((err as Error).message)
@@ -74,7 +87,10 @@ export default function Broadcast() {
       {result && (
         <div className="notice">
           Sent to {result.delivered} of {result.recipients} clients
-          {result.failed > 0 && ` — ${result.failed} unreachable.`}
+          {result.blocked > 0 && ` — ${result.blocked} have blocked the bot`}
+          {result.failed > result.blocked &&
+            ` — ${result.failed - result.blocked} other failure(s)`}
+          .
         </div>
       )}
 
@@ -120,18 +136,45 @@ export default function Broadcast() {
         </div>
 
         <div className="field">
-          <label htmlFor="message">Message</label>
+          <label>Message</label>
+          <div className="tabs">
+            {LANG_TABS.map((item) => {
+              const readers = preview?.by_language?.[item.key] ?? 0
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  className={tab === item.key ? 'tab active' : 'tab'}
+                  onClick={() => setTab(item.key)}
+                >
+                  {item.label}
+                  {readers > 0 && <span className="muted small"> · {readers}</span>}
+                  {!drafts[item.key].trim() && (
+                    <span className="tab-dot" title="Nothing written in this language" />
+                  )}
+                </button>
+              )
+            })}
+          </div>
           <textarea
             id="message"
-            value={message}
-            placeholder="Two spots just opened up on the Chimgan hike this Saturday…"
+            value={drafts[tab]}
+            placeholder={
+              tab === 'uz'
+                ? 'Shanba kuni Chimyonga ikkita joy bo‘shadi…'
+                : tab === 'ru'
+                  ? 'В субботу освободились два места на Чимган…'
+                  : 'Two spots just opened up on the Chimgan hike this Saturday…'
+            }
             onChange={(e) => {
-              setMessage(e.target.value)
+              setDrafts({ ...drafts, [tab]: e.target.value })
               setPreview(null)
             }}
           />
           <p className="muted small" style={{ margin: '4px 0 0' }}>
-            Basic HTML is supported: &lt;b&gt;, &lt;i&gt;, &lt;a href&gt;, &lt;code&gt;.
+            Each client gets their own language. Leave one blank and those readers get
+            whichever language you did write. Basic HTML works: &lt;b&gt;, &lt;i&gt;,
+            &lt;a href&gt;, &lt;code&gt;.
           </p>
         </div>
 
@@ -151,13 +194,31 @@ export default function Broadcast() {
 
         {preview && (
           <div className="field">
-            <label>Preview → {preview.recipients} recipients</label>
-            <div className="preview">{preview.message.replace(/<[^>]+>/g, '')}</div>
+            <label>
+              Preview → {preview.recipients} recipients
+              {preview.blocked > 0 && (
+                <span className="muted"> · {preview.blocked} blocked the bot</span>
+              )}
+            </label>
+            {LANG_TABS.map((item) => {
+              const readers = preview.by_language?.[item.key] ?? 0
+              if (readers === 0) return null
+              const text = preview.variants?.[item.key] ?? preview.message
+              return (
+                <div key={item.key} style={{ marginBottom: 8 }}>
+                  <div className="muted small">
+                    {item.label} · {readers} recipient{readers === 1 ? '' : 's'}
+                    {!drafts[item.key].trim() && ' (falling back)'}
+                  </div>
+                  <div className="preview">{text.replace(/<[^>]+>/g, '')}</div>
+                </div>
+              )
+            })}
           </div>
         )}
 
         <div className="row">
-          <button onClick={loadPreview} disabled={!message.trim()}>
+          <button onClick={loadPreview} disabled={written.length === 0}>
             Preview
           </button>
           <button className="primary" onClick={send} disabled={!preview || sending}>
@@ -178,6 +239,7 @@ export default function Broadcast() {
                   <th>When</th>
                   <th>Segment</th>
                   <th>Message</th>
+                  <th>Languages</th>
                   <th>Delivered</th>
                 </tr>
               </thead>
@@ -186,10 +248,22 @@ export default function Broadcast() {
                   <tr key={log.id}>
                     <td className="small">{moment(log.created_at)}</td>
                     <td className="small">{SEGMENT_LABEL[log.segment]}</td>
-                    <td className="small">{log.message.replace(/<[^>]+>/g, '').slice(0, 90)}…</td>
+                    <td className="small">{log.message.replace(/<[^>]+>/g, '').slice(0, 70)}…</td>
+                    <td className="small">
+                      {['en', log.message_ru ? 'ru' : '', log.message_uz ? 'uz' : '']
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </td>
                     <td className="small">
                       {log.delivered}/{log.recipients}
-                      {log.failed > 0 && <span className="muted"> ({log.failed} failed)</span>}
+                      {log.blocked > 0 && (
+                        <div className="muted small">{log.blocked} blocked</div>
+                      )}
+                      {log.failed > log.blocked && (
+                        <div className="muted small">
+                          {log.failed - log.blocked} other failure(s)
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ))}

@@ -87,8 +87,14 @@ class TourOut(ORM):
     created_at: datetime
     booked: int = 0
     spots_left: int = 0
-    # What the bot actually shows: the saved point, or the free-text fallback.
+    # What the bot actually shows. These fall back to the destination when the
+    # tour has no text of its own, which is what makes translations work.
     resolved_meeting_point: str | None = None
+    resolved_route_description: str | None = None
+    resolved_what_to_bring: str | None = None
+    # True when the text above comes from the destination rather than the tour.
+    route_inherited: bool = False
+    bring_inherited: bool = False
 
 
 class RosterEntry(BaseModel):
@@ -124,6 +130,8 @@ class ClientOut(ORM):
     first_contact_at: datetime
     last_activity_at: datetime
     notes: str | None
+    bot_blocked: bool = False
+    bot_blocked_at: datetime | None = None
     bookings_count: int = 0
 
 
@@ -226,17 +234,32 @@ class DashboardOut(BaseModel):
 class BroadcastIn(BaseModel):
     segment: BroadcastSegment
     message: str | None = None
+    # Free-text broadcasts are written per language. Blank ones fall back to
+    # whatever is filled, so a client never receives an empty message.
+    message_ru: str | None = None
+    message_uz: str | None = None
     tour_id: int | None = None
     include_register_button: bool = False
+
+    def per_language(self) -> dict[str, str]:
+        written = {
+            "en": (self.message or "").strip(),
+            "ru": (self.message_ru or "").strip(),
+            "uz": (self.message_uz or "").strip(),
+        }
+        return {code: text for code, text in written.items() if text}
 
 
 class BroadcastPreviewOut(BaseModel):
     segment: BroadcastSegment
     recipients: int
     message: str
-    # Per-language renderings, when the bot writes the copy itself. None means
-    # one text goes to every recipient as written.
+    # What each language will receive.
     variants: dict[str, str] | None = None
+    # How many recipients read each language, so the admin can see which
+    # translations actually matter before sending.
+    by_language: dict[str, int] = {}
+    blocked: int = 0
 
 
 class BroadcastResultOut(BaseModel):
@@ -244,6 +267,7 @@ class BroadcastResultOut(BaseModel):
     recipients: int
     delivered: int
     failed: int
+    blocked: int = 0
 
 
 class BroadcastOut(ORM):
@@ -251,9 +275,12 @@ class BroadcastOut(ORM):
     segment: BroadcastSegment
     tour_id: int | None
     message: str
+    message_ru: str | None = None
+    message_uz: str | None = None
     recipients: int
     delivered: int
     failed: int
+    blocked: int = 0
     created_at: datetime
 
 

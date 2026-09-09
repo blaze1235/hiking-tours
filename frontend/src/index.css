@@ -539,3 +539,20 @@ code {
   width: auto;
   margin-top: 3px;
 }
+
+/* --- inherited destination text ----------------------------------------- */
+.inherited {
+  background: var(--bg);
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  font-size: 13px;
+  white-space: pre-wrap;
+  max-height: 130px;
+  overflow-y: auto;
+}
+
+.inherited .muted {
+  margin-bottom: 4px;
+}

@@ -173,9 +173,15 @@ export default function TourDetail() {
             <strong>Destination:</strong> {tour.destination_name}
           </p>
         )}
-        {tour.route_description && (
+        {tour.resolved_route_description && (
           <p className="small">
-            <strong>Route:</strong> {tour.route_description}
+            <strong>Route:</strong> {tour.resolved_route_description}
+            {tour.route_inherited && (
+              <span className="muted small">
+                {' '}
+                — from destination, shown in each client's language
+              </span>
+            )}
           </p>
         )}
         {tour.resolved_meeting_point && (
@@ -183,9 +189,15 @@ export default function TourDetail() {
             <strong>Meeting point:</strong> {tour.resolved_meeting_point}
           </p>
         )}
-        {tour.what_to_bring && (
+        {tour.resolved_what_to_bring && (
           <p className="small" style={{ marginBottom: 0 }}>
-            <strong>What to bring:</strong> {tour.what_to_bring}
+            <strong>What to bring:</strong> {tour.resolved_what_to_bring}
+            {tour.bring_inherited && (
+              <span className="muted small">
+                {' '}
+                — from destination, shown in each client's language
+              </span>
+            )}
           </p>
         )}
       </div>

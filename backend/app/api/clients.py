@@ -46,6 +46,7 @@ async def list_clients(
     source: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    blocked: bool | None = None,
     limit: int = Query(100, le=500),
     offset: int = 0,
 ) -> list[ClientOut]:
@@ -67,6 +68,8 @@ async def list_clients(
         stmt = stmt.where(Client.status == status)
     if source:
         stmt = stmt.where(Client.source == source)
+    if blocked is not None:
+        stmt = stmt.where(Client.bot_blocked.is_(blocked))
     if date_from:
         stmt = stmt.where(
             Client.first_contact_at >= datetime.combine(date_from, time.min, tzinfo=timezone.utc)

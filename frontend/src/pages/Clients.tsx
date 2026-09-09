@@ -14,6 +14,10 @@ export default function Clients() {
   const [source, setSource] = useState('all')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
+  // Deep-linked from the dashboard's "blocked the bot" action.
+  const [blockedOnly, setBlockedOnly] = useState(
+    () => new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('blocked') === '1',
+  )
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -27,12 +31,13 @@ export default function Clients() {
     if (source !== 'all') params.set('source', source)
     if (dateFrom) params.set('date_from', dateFrom)
     if (dateTo) params.set('date_to', dateTo)
+    if (blockedOnly) params.set('blocked', 'true')
     try {
       setClients(await api.get<Client[]>(`/api/clients?${params.toString()}`))
     } catch (err) {
       setError((err as Error).message)
     }
-  }, [q, status, source, dateFrom, dateTo])
+  }, [q, status, source, dateFrom, dateTo, blockedOnly])
 
   useEffect(() => {
     const timer = setTimeout(() => void load(), 250)
@@ -99,6 +104,15 @@ export default function Clients() {
             value={dateTo}
             onChange={(e) => setDateTo(e.target.value)}
           />
+          <label className="row" style={{ margin: 0, gap: 6 }}>
+            <input
+              type="checkbox"
+              style={{ width: 'auto' }}
+              checked={blockedOnly}
+              onChange={(e) => setBlockedOnly(e.target.checked)}
+            />
+            <span>Blocked the bot</span>
+          </label>
         </div>
 
         {clients.length === 0 ? (
@@ -112,6 +126,7 @@ export default function Clients() {
                   <th>Phone</th>
                   <th>Source</th>
                   <th>Lang</th>
+                  <th>Reachable</th>
                   <th>Status</th>
                   <th>Bookings</th>
                   <th>First contact</th>
@@ -132,6 +147,22 @@ export default function Clients() {
                       <code>{client.source ?? 'unknown'}</code>
                     </td>
                     <td className="small">{LANGUAGE_LABEL[client.language] ?? client.language}</td>
+                    <td>
+                      {client.bot_blocked ? (
+                        <span
+                          className="badge cancelled"
+                          title={
+                            client.bot_blocked_at
+                              ? `Blocked us on ${moment(client.bot_blocked_at)}`
+                              : 'Blocked the bot'
+                          }
+                        >
+                          blocked
+                        </span>
+                      ) : (
+                        <span className="muted small">yes</span>
+                      )}
+                    </td>
                     <td>
                       <span className={`badge ${client.status}`}>{client.status}</span>
                     </td>

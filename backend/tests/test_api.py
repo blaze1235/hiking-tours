@@ -346,15 +346,23 @@ async def test_announce_preview_is_localised(client, auth):
     assert "yozilish ochildi" in variants["uz"]
 
 
-async def test_announce_with_override_has_no_variants(client, auth):
+async def test_announce_override_replaces_the_generated_copy(client, auth):
+    """An override still goes out per language: written languages get their own
+    text, the rest fall back to it rather than to the generated announcement."""
     tour_id = (await client.post("/api/tours", json=tour_payload(), headers=auth)).json()["id"]
-    preview = await client.post(
-        f"/api/tours/{tour_id}/announce/preview",
-        json={"segment": "all", "message": "Custom text"},
-        headers=auth,
-    )
-    assert preview.json()["variants"] is None
-    assert preview.json()["message"] == "Custom text"
+    preview = (
+        await client.post(
+            f"/api/tours/{tour_id}/announce/preview",
+            json={"segment": "all", "message": "Custom text", "message_uz": "Maxsus matn"},
+            headers=auth,
+        )
+    ).json()
+
+    assert preview["message"] == "Custom text"
+    assert preview["variants"]["en"] == "Custom text"
+    assert preview["variants"]["uz"] == "Maxsus matn"
+    assert preview["variants"]["ru"] == "Custom text", "unwritten languages fall back"
+    assert "New trek open" not in preview["variants"]["en"], "the override wins"
 
 
 # --- the AI campaign generator is gone -------------------------------------
