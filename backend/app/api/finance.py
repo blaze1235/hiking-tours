@@ -4,8 +4,8 @@ from datetime import date
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
 
-from app.deps import AdminDep, SessionDep
-from app.models import Client, Tour, Transaction, TransactionType
+from app.deps import AdminDep, OwnerDep, SessionDep
+from app.models import AdminRole, Client, Tour, Transaction, TransactionType
 from app.schemas import (
     CategoryTotal,
     MonthTotal,
@@ -115,15 +115,30 @@ async def update_transaction(
 
 
 @router.delete("/transactions/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_transaction(entry_id: int, session: SessionDep, admin: AdminDep) -> None:
+async def delete_transaction(
+    entry_id: int, session: SessionDep, admin: AdminDep, force: bool = False
+) -> None:
+    """Staff may delete rows they entered. Removing a row that came from an
+    approved receipt needs `force=true` and an owner, since it breaks the tie
+    between the receipt and the ledger."""
     entry = await session.get(Transaction, entry_id)
     if entry is None:
         raise HTTPException(status_code=404, detail="Transaction not found")
+
     if entry.receipt_id is not None:
-        raise HTTPException(
-            status_code=409,
-            detail="This row came from an approved receipt and cannot be deleted here.",
-        )
+        if not force:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "This row came from an approved receipt. Change the receipt, or "
+                    "delete it with force=true as an owner."
+                ),
+            )
+        if admin.role is not AdminRole.owner:
+            raise HTTPException(
+                status_code=403, detail="Only an owner can delete a receipt-backed row"
+            )
+
     await session.delete(entry)
     await session.commit()
 

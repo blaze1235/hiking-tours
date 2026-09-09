@@ -340,10 +340,18 @@ export interface Administrator {
 export interface Destination {
   id: number
   name: string
+  name_ru: string | null
+  name_uz: string | null
   region: string | null
   summary: string | null
+  summary_ru: string | null
+  summary_uz: string | null
   route_description: string | null
+  route_description_ru: string | null
+  route_description_uz: string | null
   what_to_bring: string | null
+  what_to_bring_ru: string | null
+  what_to_bring_uz: string | null
   difficulty: Difficulty
   duration_days: number
   default_price: string | null
@@ -353,4 +361,13 @@ export interface Destination {
   is_active: boolean
   created_at: string
   tours_count: number
+}
+
+export interface MaintenanceScope {
+  key: string
+  clears: string
+}
+
+export interface MaintenanceCounts {
+  [table: string]: number
 }

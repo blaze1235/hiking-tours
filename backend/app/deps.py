@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_session
-from app.models import AdminUser
+from app.models import AdminRole, AdminUser
 from app.security import decode_access_token
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
@@ -33,3 +33,16 @@ async def current_admin(
 
 
 AdminDep = Annotated[AdminUser, Depends(current_admin)]
+
+
+async def current_owner(admin: "AdminDep") -> AdminUser:
+    """Destructive and irreversible actions are owner-only."""
+    if admin.role is not AdminRole.owner:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only an owner can do that",
+        )
+    return admin
+
+
+OwnerDep = Annotated[AdminUser, Depends(current_owner)]

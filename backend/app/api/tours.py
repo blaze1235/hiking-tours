@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from app.bot import broadcast as broadcast_service
 from app.bot import texts
 from app.bot.i18n import DEFAULT, LANGS
-from app.deps import AdminDep, SessionDep
+from app.deps import AdminDep, OwnerDep, SessionDep
 from app.models import (
     Booking,
     BroadcastSegment,
@@ -157,6 +157,20 @@ async def cancel_tour(tour_id: int, session: SessionDep, admin: AdminDep) -> Tou
 
     await session.commit()
     return _out(await _load(session, tour_id))
+
+
+@router.delete("/{tour_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_tour(tour_id: int, session: SessionDep, owner: OwnerDep) -> None:
+    """Erase a tour completely — bookings, photos and ledger rows with it.
+
+    Cancelling is almost always the right move; this exists for clearing test
+    data, which is why it is owner-only.
+    """
+    tour = await session.get(Tour, tour_id)
+    if tour is None:
+        raise HTTPException(status_code=404, detail="Tour not found")
+    await session.delete(tour)
+    await session.commit()
 
 
 # --- roster ----------------------------------------------------------------

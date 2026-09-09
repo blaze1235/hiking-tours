@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import DangerZone from '../components/DangerZone'
 import Modal from '../components/Modal'
 import { api } from '../lib/api'
 import { moment } from '../lib/format'
@@ -186,6 +187,8 @@ export default function Administrators() {
           </div>
         )}
       </div>
+
+      <DangerZone />
 
       {open && (
         <Modal title="New administrator" onClose={() => setOpen(false)}>

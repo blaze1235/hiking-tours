@@ -4,12 +4,33 @@ import { api } from '../lib/api'
 import { money } from '../lib/format'
 import type { Destination, Difficulty, MeetingPoint } from '../lib/types'
 
+type Lang = 'en' | 'ru' | 'uz'
+
+const LANG_TABS: { key: Lang; label: string }[] = [
+  { key: 'en', label: '🇬🇧 English' },
+  { key: 'ru', label: '🇷🇺 Русский' },
+  { key: 'uz', label: '🇺🇿 O‘zbekcha' },
+]
+
+/** Suffix for a translated column: English is the base, others are `_ru`/`_uz`. */
+function suffix(lang: Lang): '' | '_ru' | '_uz' {
+  return lang === 'en' ? '' : (`_${lang}` as '_ru' | '_uz')
+}
+
 interface FormValues {
   name: string
+  name_ru: string
+  name_uz: string
   region: string
   summary: string
+  summary_ru: string
+  summary_uz: string
   route_description: string
+  route_description_ru: string
+  route_description_uz: string
   what_to_bring: string
+  what_to_bring_ru: string
+  what_to_bring_uz: string
   difficulty: Difficulty
   duration_days: number
   default_price: string
@@ -20,10 +41,18 @@ interface FormValues {
 
 const EMPTY: FormValues = {
   name: '',
+  name_ru: '',
+  name_uz: '',
   region: '',
   summary: '',
+  summary_ru: '',
+  summary_uz: '',
   route_description: '',
+  route_description_ru: '',
+  route_description_uz: '',
   what_to_bring: '',
+  what_to_bring_ru: '',
+  what_to_bring_uz: '',
   difficulty: 'moderate',
   duration_days: 1,
   default_price: '',
@@ -40,6 +69,7 @@ export default function Destinations() {
   const [open, setOpen] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [tab, setTab] = useState<Lang>('en')
 
   async function load() {
     setDestinations(await api.get<Destination[]>('/api/destinations'))
@@ -54,6 +84,7 @@ export default function Destinations() {
     setEditing(null)
     setValues(EMPTY)
     setError('')
+    setTab('en')
     setOpen(true)
   }
 
@@ -61,10 +92,18 @@ export default function Destinations() {
     setEditing(destination)
     setValues({
       name: destination.name,
+      name_ru: destination.name_ru ?? '',
+      name_uz: destination.name_uz ?? '',
       region: destination.region ?? '',
       summary: destination.summary ?? '',
+      summary_ru: destination.summary_ru ?? '',
+      summary_uz: destination.summary_uz ?? '',
       route_description: destination.route_description ?? '',
+      route_description_ru: destination.route_description_ru ?? '',
+      route_description_uz: destination.route_description_uz ?? '',
       what_to_bring: destination.what_to_bring ?? '',
+      what_to_bring_ru: destination.what_to_bring_ru ?? '',
+      what_to_bring_uz: destination.what_to_bring_uz ?? '',
       difficulty: destination.difficulty,
       duration_days: destination.duration_days,
       default_price: destination.default_price ?? '',
@@ -73,6 +112,7 @@ export default function Destinations() {
       notes: destination.notes ?? '',
     })
     setError('')
+    setTab('en')
     setOpen(true)
   }
 
@@ -80,12 +120,18 @@ export default function Destinations() {
     event.preventDefault()
     setBusy(true)
     setError('')
+    // Blank translations are sent as null so the backend falls back to English
+    // rather than showing an empty section to the client.
+    const blanked = Object.fromEntries(
+      Object.entries(values).map(([key, value]) =>
+        typeof value === 'string' && value.trim() === '' ? [key, null] : [key, value],
+      ),
+    )
     const body = {
       ...values,
+      ...blanked,
+      name: values.name,
       region: values.region || null,
-      summary: values.summary || null,
-      route_description: values.route_description || null,
-      what_to_bring: values.what_to_bring || null,
       notes: values.notes || null,
       default_price: values.default_price || null,
       default_capacity: values.default_capacity ? Number(values.default_capacity) : null,
@@ -151,6 +197,7 @@ export default function Destinations() {
                   <th>Difficulty</th>
                   <th>Days</th>
                   <th>Default price</th>
+                  <th>Languages</th>
                   <th>Tours</th>
                   <th>Status</th>
                   <th />
@@ -170,6 +217,17 @@ export default function Destinations() {
                     <td className="small">{destination.duration_days}</td>
                     <td className="small">
                       {destination.default_price ? money(destination.default_price) : '—'}
+                    </td>
+                    <td className="small">
+                      {['en', 'ru', 'uz']
+                        .filter(
+                          (l) =>
+                            l === 'en' ||
+                            destination[
+                              `route_description_${l}` as keyof Destination
+                            ],
+                        )
+                        .join(' · ')}
                     </td>
                     <td>{destination.tours_count}</td>
                     <td>
@@ -227,13 +285,52 @@ export default function Destinations() {
                 />
               </div>
             </div>
+            <div className="tabs">
+              {LANG_TABS.map((item) => {
+                const done =
+                  item.key === 'en' ||
+                  Boolean(values[`route_description${suffix(item.key)}` as keyof FormValues])
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    className={tab === item.key ? 'tab active' : 'tab'}
+                    onClick={() => setTab(item.key)}
+                  >
+                    {item.label}
+                    {!done && <span className="tab-dot" title="No translation yet" />}
+                  </button>
+                )
+              })}
+            </div>
+            <p className="muted small" style={{ margin: '0 0 12px' }}>
+              {tab === 'en'
+                ? 'English is the base. Anything left blank in another language falls back to this.'
+                : 'Leave a field blank and clients in this language see the English text.'}
+            </p>
+
+            {tab !== 'en' && (
+              <div className="field">
+                <label htmlFor="d-name-tr">Name</label>
+                <input
+                  id="d-name-tr"
+                  placeholder={values.name}
+                  value={values[`name${suffix(tab)}` as keyof FormValues] as string}
+                  onChange={(e) =>
+                    setValues({ ...values, [`name${suffix(tab)}`]: e.target.value })
+                  }
+                />
+              </div>
+            )}
             <div className="field">
               <label htmlFor="d-summary">One-line summary</label>
               <input
                 id="d-summary"
                 placeholder="Classic ridge day hike above Tashkent"
-                value={values.summary}
-                onChange={(e) => setValues({ ...values, summary: e.target.value })}
+                value={values[`summary${suffix(tab)}` as keyof FormValues] as string}
+                onChange={(e) =>
+                  setValues({ ...values, [`summary${suffix(tab)}`]: e.target.value })
+                }
               />
             </div>
             <div className="field">
@@ -241,8 +338,10 @@ export default function Destinations() {
               <textarea
                 id="d-route"
                 placeholder="What clients see in the bot — the route, distance, climb, hours."
-                value={values.route_description}
-                onChange={(e) => setValues({ ...values, route_description: e.target.value })}
+                value={values[`route_description${suffix(tab)}` as keyof FormValues] as string}
+                onChange={(e) =>
+                  setValues({ ...values, [`route_description${suffix(tab)}`]: e.target.value })
+                }
               />
             </div>
             <div className="field">
@@ -250,8 +349,10 @@ export default function Destinations() {
               <textarea
                 id="d-bring"
                 style={{ minHeight: 60 }}
-                value={values.what_to_bring}
-                onChange={(e) => setValues({ ...values, what_to_bring: e.target.value })}
+                value={values[`what_to_bring${suffix(tab)}` as keyof FormValues] as string}
+                onChange={(e) =>
+                  setValues({ ...values, [`what_to_bring${suffix(tab)}`]: e.target.value })
+                }
               />
             </div>
             <div className="grid-2">

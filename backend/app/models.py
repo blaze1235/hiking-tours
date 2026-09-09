@@ -180,11 +180,22 @@ class Destination(Base):
     __tablename__ = "destinations"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # English is the base row; the _ru / _uz columns are what clients actually
+    # read when their language is set. A blank translation falls back to English
+    # rather than showing nothing.
     name: Mapped[str] = mapped_column(String(200), unique=True)
+    name_ru: Mapped[str | None] = mapped_column(String(200))
+    name_uz: Mapped[str | None] = mapped_column(String(200))
     region: Mapped[str | None] = mapped_column(String(200))
     summary: Mapped[str | None] = mapped_column(Text)
+    summary_ru: Mapped[str | None] = mapped_column(Text)
+    summary_uz: Mapped[str | None] = mapped_column(Text)
     route_description: Mapped[str | None] = mapped_column(Text)
+    route_description_ru: Mapped[str | None] = mapped_column(Text)
+    route_description_uz: Mapped[str | None] = mapped_column(Text)
     what_to_bring: Mapped[str | None] = mapped_column(Text)
+    what_to_bring_ru: Mapped[str | None] = mapped_column(Text)
+    what_to_bring_uz: Mapped[str | None] = mapped_column(Text)
     difficulty: Mapped[Difficulty] = mapped_column(
         _enum(Difficulty, "difficulty"), default=Difficulty.moderate
     )
@@ -201,6 +212,14 @@ class Destination(Base):
     )
 
     tours: Mapped[list["Tour"]] = relationship(back_populates="destination")
+
+    def localised(self, field: str, language: "Language") -> str | None:
+        """`route_description` in Russian, falling back to English if blank."""
+        if language is not Language.en:
+            translated = getattr(self, f"{field}_{language.value}", None)
+            if translated:
+                return translated
+        return getattr(self, field, None)
 
 
 class Tour(Base):
@@ -250,6 +269,30 @@ class Tour(Base):
     destination: Mapped["Destination | None"] = relationship(
         back_populates="tours", lazy="selectin"
     )
+
+    def localised_name(self, language: "Language") -> str:
+        """Clients see the destination's name in their language — but only when
+        the tour still carries the name the destination gave it. The moment an
+        admin renames a tour, that name is theirs and is shown verbatim."""
+        destination = self.destination
+        if destination is not None and self.name == destination.name:
+            return destination.localised("name", language) or self.name
+        return self.name
+
+    def localised_route(self, language: "Language") -> str | None:
+        """The tour's own text wins; otherwise the destination's, translated."""
+        if self.route_description:
+            return self.route_description
+        if self.destination is not None:
+            return self.destination.localised("route_description", language)
+        return None
+
+    def localised_what_to_bring(self, language: "Language") -> str | None:
+        if self.what_to_bring:
+            return self.what_to_bring
+        if self.destination is not None:
+            return self.destination.localised("what_to_bring", language)
+        return None
 
     @property
     def resolved_meeting_point(self) -> str | None:

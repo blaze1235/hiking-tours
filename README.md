@@ -167,6 +167,9 @@ later ones default to staff. Guard rails: you cannot deactivate or delete your
 own account, and the last active owner cannot be demoted or removed — otherwise
 nobody could ever add staff again.
 
+Owner-only, beyond managing accounts: the Danger zone, deleting a tour or a
+client outright, and force-deleting a receipt-backed ledger row.
+
 Passwords are shown in plain text in the create form so you can copy one to a
 colleague; they can change it themselves afterwards. Anyone may change their own
 password, only owners may change someone else's.
@@ -180,6 +183,54 @@ Selecting a destination fills the **blank** fields on the tour form and leaves
 anything you have already typed alone, so it never overwrites your work. A
 destination a tour was built from is deactivated rather than deleted; tours keep
 their own copy of the text either way.
+
+### In three languages
+
+Every destination carries English, Russian and Uzbek: name, summary, route and
+kit list. The edit form has a tab per language, with a dot on any tab that has
+no translation yet. English is the base — leave a field blank in another
+language and clients reading in that language see the English text rather than
+an empty section.
+
+Clients see their own language automatically. A tour shows the destination's
+translated name only while it still carries the name the destination gave it;
+rename a tour and your wording is shown verbatim, in every language.
+
+Ten Tashkent-region destinations ship ready to use:
+
+```bash
+cd backend && python -m scripts.seed_destinations
+```
+
+Great Chimgan, Small Chimgan, Ispay, Lashkerek, Jade Lake (Urungach), Kok Suv,
+Badak, Charvak, Qoraqush and Qong'irbuqa — each with all three languages, a
+difficulty, a duration and a suggested price. Re-running updates them in place
+rather than duplicating. **Check the prices, durations and route details against
+your own trips and edit them** — they are sensible starting points, not gospel.
+
+## Clearing data to go live
+
+Test bookings and practice payments have to go before the real numbers mean
+anything. **Administrators → Danger zone** (owner only) clears them by scope:
+
+| Scope | Clears |
+| --- | --- |
+| `finance` | every ledger entry, including rows from approved receipts |
+| `receipts` | every payment receipt photo and decision |
+| `bookings` | bookings, and the receipts, rewards and ledger rows tied to them |
+| `clients` | every client and everything attached to them |
+| `tours` | tours, their photos, and every booking on them |
+| `referrals` | referral rewards (invite links and who-invited-whom are kept) |
+| `broadcasts` | the broadcast history |
+| `tracking_links` | saved tracking links (client attribution is kept) |
+
+It shows current row counts, needs a tick per scope and the word `DELETE` typed
+out, and logs who ran it. Your logins, destinations, meeting points and settings
+are never touched, so the system stays usable afterwards.
+
+Owners can also delete individual things staff cannot: a whole tour, a whole
+client, or a ledger row that came from a receipt (`?force=true`). Staff keep
+every day-to-day power, including removing ledger rows they entered themselves.
 
 ## Meeting points
 

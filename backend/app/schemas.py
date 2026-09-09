@@ -524,6 +524,14 @@ class DestinationIn(BaseModel):
     summary: str | None = None
     route_description: str | None = None
     what_to_bring: str | None = None
+    name_ru: str | None = None
+    name_uz: str | None = None
+    summary_ru: str | None = None
+    summary_uz: str | None = None
+    route_description_ru: str | None = None
+    route_description_uz: str | None = None
+    what_to_bring_ru: str | None = None
+    what_to_bring_uz: str | None = None
     difficulty: Difficulty = Difficulty.moderate
     duration_days: int = Field(default=1, ge=1, le=60)
     default_price: Decimal | None = Field(default=None, ge=0)
@@ -539,6 +547,14 @@ class DestinationUpdate(BaseModel):
     summary: str | None = None
     route_description: str | None = None
     what_to_bring: str | None = None
+    name_ru: str | None = None
+    name_uz: str | None = None
+    summary_ru: str | None = None
+    summary_uz: str | None = None
+    route_description_ru: str | None = None
+    route_description_uz: str | None = None
+    what_to_bring_ru: str | None = None
+    what_to_bring_uz: str | None = None
     difficulty: Difficulty | None = None
     duration_days: int | None = Field(default=None, ge=1, le=60)
     default_price: Decimal | None = Field(default=None, ge=0)
@@ -555,6 +571,14 @@ class DestinationOut(ORM):
     summary: str | None
     route_description: str | None
     what_to_bring: str | None
+    name_ru: str | None = None
+    name_uz: str | None = None
+    summary_ru: str | None = None
+    summary_uz: str | None = None
+    route_description_ru: str | None = None
+    route_description_uz: str | None = None
+    what_to_bring_ru: str | None = None
+    what_to_bring_uz: str | None = None
     difficulty: Difficulty
     duration_days: int
     default_price: Decimal | None
@@ -564,3 +588,16 @@ class DestinationOut(ORM):
     is_active: bool
     created_at: datetime
     tours_count: int = 0
+
+
+# --- owner-only maintenance ------------------------------------------------
+class ResetIn(BaseModel):
+    """Wiping data is irreversible, so the caller must name what they mean and
+    type the confirmation phrase."""
+
+    scopes: list[str] = Field(min_length=1)
+    confirm: str
+
+
+class ResetOut(BaseModel):
+    deleted: dict[str, int]

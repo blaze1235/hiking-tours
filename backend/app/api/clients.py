@@ -2,10 +2,10 @@
 from datetime import date, datetime, time, timezone
 from decimal import Decimal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import func, or_, select
 
-from app.deps import AdminDep, SessionDep
+from app.deps import AdminDep, OwnerDep, SessionDep
 from app.models import (
     Booking,
     Client,
@@ -282,3 +282,14 @@ async def add_note(
     )
     await session.commit()
     return InteractionOut.model_validate(interaction)
+
+
+@router.delete("/{client_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_client(client_id: int, session: SessionDep, owner: OwnerDep) -> None:
+    """Erase a client and everything attached to them. Owner-only: their
+    bookings, receipts and interaction history go too."""
+    client = await session.get(Client, client_id)
+    if client is None:
+        raise HTTPException(status_code=404, detail="Client not found")
+    await session.delete(client)
+    await session.commit()

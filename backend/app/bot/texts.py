@@ -50,25 +50,27 @@ def difficulty(tour: Tour, lang: Language) -> str:
 
 def tour_button_label(tour: Tour, spots_left: int, lang: Language) -> str:
     return (
-        f"{tour.name} · {short_date(tour.start_date, lang)} · "
+        f"{tour.localised_name(lang)} · {short_date(tour.start_date, lang)} · "
         f"{money(tour.price, tour.currency)} · {t('spots_short', lang, left=spots_left)}"
     )
 
 
 def tour_card(tour: Tour, spots_left: int, lang: Language) -> str:
+    route = tour.localised_route(lang)
+    bring = tour.localised_what_to_bring(lang)
     lines = [
-        f"🏔 <b>{escape(tour.name)}</b>",
+        f"🏔 <b>{escape(tour.localised_name(lang))}</b>",
         f"📅 {date_range(tour, lang)}",
         f"⛰ {t('difficulty', lang)}: {difficulty(tour, lang)}",
         f"💰 {money(tour.price, tour.currency)} {t('per_person', lang)}",
         f"👥 {t('spots_of', lang, left=spots_left, capacity=tour.capacity)}",
     ]
-    if tour.route_description:
-        lines += ["", f"<b>{t('route', lang)}</b>\n{escape(tour.route_description)}"]
+    if route:
+        lines += ["", f"<b>{t('route', lang)}</b>\n{escape(route)}"]
     if tour.resolved_meeting_point:
         lines += ["", f"<b>{t('meeting_point', lang)}</b>\n{escape(tour.resolved_meeting_point)}"]
-    if tour.what_to_bring:
-        lines += ["", f"<b>{t('what_to_bring', lang)}</b>\n{escape(tour.what_to_bring)}"]
+    if bring:
+        lines += ["", f"<b>{t('what_to_bring', lang)}</b>\n{escape(bring)}"]
     return "\n".join(lines)
 
 
@@ -86,7 +88,7 @@ def booking_confirmation(
     lines = [
         t("confirmed_title", lang),
         "",
-        f"🏔 {escape(tour.name)}",
+        f"🏔 {escape(tour.localised_name(lang))}",
         f"📅 {long_date(tour.start_date, lang)}",
         f"💰 {amount}",
     ]
@@ -94,8 +96,9 @@ def booking_confirmation(
         lines.append(t("discount_applied", lang, percent=percent(rate), amount=amount))
     if tour.resolved_meeting_point:
         lines += ["", f"📍 <b>{t('meeting_point', lang)}</b>\n{escape(tour.resolved_meeting_point)}"]
-    if tour.what_to_bring:
-        lines += ["", f"🎒 <b>{t('bring', lang)}</b>\n{escape(tour.what_to_bring)}"]
+    bring = tour.localised_what_to_bring(lang)
+    if bring:
+        lines += ["", f"🎒 <b>{t('bring', lang)}</b>\n{escape(bring)}"]
     split = Decimal(deposit_percent or 100)
     deposit = (due * split / Decimal(100)).quantize(Decimal("1"))
     balance = due - deposit
@@ -124,7 +127,7 @@ def booking_confirmation(
 def my_booking_line(booking: Booking, tour: Tour, lang: Language) -> str:
     payment = t(PAYMENT_KEY.get(booking.payment_status.value, "pay_unpaid"), lang)
     lines = [
-        f"🏔 <b>{escape(tour.name)}</b>",
+        f"🏔 <b>{escape(tour.localised_name(lang))}</b>",
         f"📅 {long_date(tour.start_date, lang)}",
         f"💳 {payment}",
         f"💰 {money(booking.price_due, tour.currency)}",
@@ -141,13 +144,14 @@ def announcement(tour: Tour, spots_left: int, lang: Language) -> str:
     lines = [
         t("announce_title", lang),
         "",
-        f"🏔 <b>{escape(tour.name)}</b>",
+        f"🏔 <b>{escape(tour.localised_name(lang))}</b>",
         f"📅 {date_range(tour, lang, short=True)}",
         f"⛰ {difficulty(tour, lang)}",
         f"💰 {money(tour.price, tour.currency)} {t('per_person', lang)}",
         f"👥 {t('spots_count', lang, left=spots_left)}",
     ]
-    if tour.route_description:
-        lines += ["", escape(tour.route_description)]
+    route = tour.localised_route(lang)
+    if route:
+        lines += ["", escape(route)]
     lines += ["", t("announce_cta", lang)]
     return "\n".join(lines)
